@@ -1,0 +1,134 @@
+const project_requests = require("../models/projectRequest");
+const ProjReg = require("../models/proj_reg");
+const projectTeam = require("../models/project_team");
+
+
+const { Op } = require("sequelize");
+
+const searchprojects = async (req, res) => {
+  try {
+    const { q } = req.query; // single search box
+
+    if (!q) {
+      return res.status(400).json({ message: "Search query required" });
+    }
+
+    const projects = await ProjReg.findAll({
+      where: {
+        projectTitle: {
+          [Op.like]: `%${q}%`,
+        },
+      },
+      include: [
+        {
+          model: projectTeam,
+          where: {
+            teamname: {
+              [Op.like]: `%${q}%`,
+            },
+          },
+          required: false, // OR condition
+        },
+      ],
+    });
+
+    res.status(200).json({ projects });
+  } catch (error) {
+    console.error("Error searching projects:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+const sendProjectRequest = async (req, res) => {
+    try {
+        const { projectId, receiverId, type, message } = req.body;
+        const senderId = req.user.id;
+        const newRequest = await project_requests.create({
+            projectId,
+            senderId,
+            receiverId,
+            type,
+            message,
+            status: "PENDING",
+        });
+        res.status(201).json({ request: newRequest });
+    } catch (error) {
+        console.error("Error sending project request:", error);
+        res.status(500).json({ message: "Internal server error" });
+    }
+};
+
+const getProjectRequests = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const requests = await project_requests.findAll({
+            where: { receiverId: userId, status: "PENDING" },
+        });
+        res.status(200).json({ requests });
+    } catch (error) {
+        console.error("Error fetching project requests:", error);
+        res.status(500).json({ message: "Internal server error" });
+    }
+};
+
+const respondToProjectRequest = async (req, res) => {
+  try {
+    const { requestId, action } = req.body;
+    const userId = req.user.id;
+
+    if (!["ACCEPTED", "REJECTED"].includes(action)) {
+      return res.status(400).json({ message: "Invalid action" });
+    }
+
+    const request = await project_requests.findOne({
+      where: {
+        id: requestId,
+        receiverId: userId,
+      },
+    });
+
+    if (!request) {
+      return res.status(404).json({ message: "Request not found" });
+    }
+
+    if (request.status !== "PENDING") {
+      return res.status(400).json({
+        message: "Request already processed",
+      });
+    }
+
+    request.status = action;
+    await request.save();
+
+    return res.status(200).json({
+      message: `Request ${action.toLowerCase()} successfully`,
+    });
+
+  } catch (error) {
+    console.error("Error responding to project request:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+};
+const viewProjectRequests = async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const requests = await project_requests.findAll({
+      where: { receiverId: userId },
+      order: [["createdAt", "DESC"]],
+    });
+    return res.status(200).json({ requests });
+  } catch (error) {
+    console.error("Error fetching project requests:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+module.exports = {
+  searchprojects,
+  sendProjectRequest,
+  getProjectRequests,
+  respondToProjectRequest,
+  viewProjectRequests
+};
+

@@ -1,0 +1,186 @@
+const { ProjReg, ProjectTeam } =  require("../models");
+
+const createProjectRegistration = async (req, res) => {
+  const transaction = await ProjReg.sequelize.transaction();
+
+  try {
+    /* ===============================
+       AUTH CONTEXT
+    ================================ */
+    if (!req.user || !req.user.id) {
+      console.error("❌ AUTH ERROR: req.user missing");
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const userId = req.user.id;
+
+    /* ===============================
+       REQUEST PAYLOAD
+    ================================ */
+    const { Teamname, projectTitle, projectCategory } = req.body;
+
+    console.log("📥 CREATE PROJECT PAYLOAD:", {
+      Teamname,
+      projectTitle,
+      projectCategory,
+      userId,
+    });
+
+    /* ===============================
+       PROJECT CREATION
+    ================================ */
+    const newProject = await ProjReg.create(
+      {
+        ProjectLeaderId: userId,
+        Teamname,
+        projectTitle,
+        Projectcategory: projectCategory, // ⚠️ DB expects capital P
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      { transaction }
+    );
+
+    if (!newProject || !newProject.id) {
+      throw new Error("Project creation failed: ID not generated");
+    }
+
+    console.log("✅ PROJECT CREATED:", newProject.id);
+
+    /* ===============================
+       TEAM LEAD ASSIGNMENT
+    ================================ */
+    await ProjectTeam.create(
+      {
+        projectId: newProject.id,
+        userId,
+        role: "TEAM_LEAD",
+      },
+      { transaction }
+    );
+
+    console.log("✅ TEAM_LEAD ASSIGNED:", userId);
+
+    await transaction.commit();
+
+    /* ===============================
+       SUCCESS RESPONSE
+    ================================ */
+    return res.status(201).json({
+      message: "Project registered successfully",
+      data: {
+        projectId: newProject.id,
+        role: "TEAM_LEAD",
+      },
+    });
+
+  } catch (err) {
+    await transaction.rollback();
+
+    /* ===============================
+       ERROR LOGGING (CRITICAL)
+    ================================ */
+    console.error("❌ CREATE PROJECT FAILED");
+    console.error("➡️ Error name:", err.name);
+    console.error("➡️ Error message:", err.message);
+
+    if (err.parent) {
+      console.error("➡️ DB error code:", err.parent.code);
+      console.error("➡️ DB error message:", err.parent.sqlMessage);
+    }
+
+    return res.status(500).json({
+      message: "Failed to create project",
+      error: err.message,
+    });
+  }
+};
+const { Op } = require("sequelize");
+
+const getMyProjects = async (req, res) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const userId = req.user.id;
+
+    // sanity log (can remove later)
+    console.log("ProjReg associations:", Object.keys(ProjReg.associations));
+
+    const projects = await ProjReg.findAll({
+      where: {
+        [Op.or]: [
+          { ProjectLeaderId: userId },
+          { "$teamMembers.userId$": userId }, // ✅ FIXED
+        ],
+      },
+      include: [
+        {
+          model: ProjectTeam,
+          as: "teamMembers",               // ✅ REQUIRED
+          attributes: [],
+          required: false,
+        },
+      ],
+      distinct: true,
+      order: [["createdAt", "DESC"]],
+    });
+
+    return res.status(200).json({ data: projects });
+
+  } catch (err) {
+    console.error("GET MY PROJECTS FAILED:", err);
+    return res.status(500).json({ message: "Failed to retrieve projects" });
+  }
+};
+ const getProjectById = async (req, res) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const userId = req.user.id;
+    const projectId = req.params.id;
+
+    // 1. Fetch project
+    const project = await ProjReg.findByPk(projectId);
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+
+    // 2. Determine role
+    let role = null;
+
+    if (project.ProjectLeaderId === userId) {
+      role = "LEADER";
+    } else {
+      const isMember = await ProjectTeam.findOne({
+        where: { projectId, userId },
+      });
+
+      if (isMember) {
+        role = "MEMBER";
+      }
+    }
+
+    // 3. Access control
+    if (!role) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    // 4. Success response
+    return res.status(200).json({
+      data: project,
+      role,
+    });
+
+  } catch (err) {
+    console.error("GET PROJECT BY ID FAILED:", err);
+    return res.status(500).json({ message: "Failed to retrieve project" });
+  }
+};
+
+
+
+module.exports = { createProjectRegistration, getMyProjects, getProjectById };
