@@ -5,9 +5,12 @@ const projectTeam = require("../models/project_team");
 
 const { Op } = require("sequelize");
 
+
+
 const searchprojects = async (req, res) => {
   try {
     const { q } = req.query;
+    const userId = req.user.id;
 
     if (!q) {
       return res.status(400).json({ message: "Search query required" });
@@ -15,6 +18,12 @@ const searchprojects = async (req, res) => {
 
     const projects = await ProjReg.findAll({
       where: {
+        // 🔴 Exclude projects where user is leader
+        ProjectLeaderId: {
+          [Op.ne]: userId,
+        },
+
+        // 🔍 Search condition
         [Op.or]: [
           {
             projectTitle: {
@@ -32,7 +41,13 @@ const searchprojects = async (req, res) => {
         {
           model: projectTeam,
           as: "teamMembers",
-          required: false, // LEFT JOIN, no filtering on team table
+          required: false, // LEFT JOIN
+          where: {
+            // 🔴 Exclude projects where user is already a member
+            userId: {
+              [Op.ne]: userId,
+            },
+          },
         },
       ],
     });
@@ -45,23 +60,47 @@ const searchprojects = async (req, res) => {
 };
 
 const sendProjectRequest = async (req, res) => {
-    try {
-        const { projectId, receiverId, type, message } = req.body;
-        const senderId = req.user.id;
-        const newRequest = await project_requests.create({
-            projectId,
-            senderId,
-            receiverId,
-            type,
-            message,
-            status: "PENDING",
-        });
-        res.status(201).json({ request: newRequest });
-    } catch (error) {
-        console.error("Error sending project request:", error);
-        res.status(500).json({ message: "Internal server error" });
+  try {
+    const { projectId, message } = req.body;
+
+    if (!projectId) {
+      return res.status(400).json({ message: "projectId is required" });
     }
+
+    // 1️⃣ Get logged-in user (sender)
+    const senderId = req.user.id;
+
+    // 2️⃣ Find project to get leader (receiver)
+    const project = await ProjReg.findByPk(projectId);
+
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+
+    const receiverId = project.ProjectLeaderId;
+
+    // 3️⃣ Prevent self-request
+    if (receiverId === senderId) {
+      return res.status(400).json({ message: "You cannot request your own project" });
+    }
+
+    // 4️⃣ Create request (ALL required fields)
+    const request = await ProjectRequest.create({
+      senderId,
+      receiverId,
+      projectId,
+      type: "JOIN_PROJECT", // ✅ REQUIRED
+      message: message || null,
+      status: "PENDING",
+    });
+
+    return res.status(201).json({ request });
+  } catch (error) {
+    console.error("Error sending project request:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
 };
+
 
 const getProjectRequests = async (req, res) => {
     try {

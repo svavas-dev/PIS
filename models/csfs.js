@@ -1,0 +1,47 @@
+const sequelize = require('../../PIS/config/db');
+const DataTypes = require('sequelize');
+
+const CSF = sequelize.define('CSF', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+
+  charterVersionId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+
+  objective: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+  },
+
+  targetOutcome: {
+    type: DataTypes.TEXT,
+  },
+
+  weight: {
+    type: DataTypes.FLOAT,
+    allowNull: false,
+  },
+
+  projectedTRL: {
+    type: DataTypes.INTEGER,
+  },
+
+  projectedTimeline: {
+    type: DataTypes.STRING,
+  },
+
+  projectedBudget: {
+    type: DataTypes.FLOAT,
+  },
+
+}, {
+  tableName: 'csfs',
+  timestamps: true,
+});
+
+module.exports = CSF;

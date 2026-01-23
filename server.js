@@ -9,7 +9,7 @@ const morgan = require("morgan");
 const sequelize = require("./config/db");
 const projRegRoutes = require("./routes/projRej.routes");
 const requestRoutes = require("./routes/request.routes");
-
+const charterRoutes = require("./routes/charter.routes");
 // Middlewares
 app.use(cors());
 app.use(express.json());
@@ -50,6 +50,7 @@ app.use((err, req, res, next) => {
 });
 app.use("/api/projreg", projRegRoutes);
 app.use("/api/requests", requestRoutes);
+app.use("/api/charter", charterRoutes);
 // Connect to DB and start server
  sequelize.authenticate()
     .then(() => {
