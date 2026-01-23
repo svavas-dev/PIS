@@ -7,7 +7,7 @@ const { Op } = require("sequelize");
 
 const searchprojects = async (req, res) => {
   try {
-    const { q } = req.query; // single search box
+    const { q } = req.query;
 
     if (!q) {
       return res.status(400).json({ message: "Search query required" });
@@ -15,27 +15,32 @@ const searchprojects = async (req, res) => {
 
     const projects = await ProjReg.findAll({
       where: {
-        projectTitle: {
-          [Op.like]: `%${q}%`,
-        },
+        [Op.or]: [
+          {
+            projectTitle: {
+              [Op.like]: `%${q}%`,
+            },
+          },
+          {
+            Teamname: {
+              [Op.like]: `%${q}%`,
+            },
+          },
+        ],
       },
       include: [
         {
           model: projectTeam,
-          where: {
-            teamname: {
-              [Op.like]: `%${q}%`,
-            },
-          },
-          required: false, // OR condition
+          as: "teamMembers",
+          required: false, // LEFT JOIN, no filtering on team table
         },
       ],
     });
 
-    res.status(200).json({ projects });
+    return res.status(200).json({ projects });
   } catch (error) {
     console.error("Error searching projects:", error);
-    res.status(500).json({ message: "Internal server error" });
+    return res.status(500).json({ message: "Internal server error" });
   }
 };
 
