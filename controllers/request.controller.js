@@ -1,7 +1,7 @@
 const project_requests = require("../models/projectRequest");
 const ProjReg = require("../models/proj_reg");
 const projectTeam = require("../models/project_team");
-
+const  ProjectRequest  = require("../models/projectRequest");
 
 const { Op } = require("sequelize");
 
@@ -89,7 +89,7 @@ const sendProjectRequest = async (req, res) => {
       senderId,
       receiverId,
       projectId,
-      type: "JOIN_PROJECT", // ✅ REQUIRED
+      type: "JOIN", // ✅ REQUIRED
       message: message || null,
       status: "PENDING",
     });
