@@ -5,13 +5,13 @@ const ProjectRequest = sequelize.define(
   "ProjectRequest",
   {
     id: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       primaryKey: true,
-      autoIncrement: true,
+      defaultValue: DataTypes.UUIDV4,
     },
 
     projectId: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       allowNull: false,
       references: {
         model: "proj_reg",      // ProjReg table name
@@ -21,13 +21,14 @@ const ProjectRequest = sequelize.define(
     },
 
     senderId: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       allowNull: false,
+
     
     },
 
     receiverId: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       allowNull: false,
      
     },

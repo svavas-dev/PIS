@@ -3,9 +3,9 @@ const Datatypes = require('sequelize');
 
 const ProjReg = sequelize.define('ProjReg', {
     id: {
-        type: Datatypes.INTEGER,
+        type: Datatypes.UUID,
+        defaultValue: Datatypes.UUIDV4,
         primaryKey: true,
-        autoIncrement: true,
     },
     ProjectLeaderId:{
         type: Datatypes.STRING,

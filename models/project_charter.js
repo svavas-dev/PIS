@@ -3,18 +3,18 @@ const DataTypes = require('sequelize');
 
 const ProjectCharter = sequelize.define('ProjectCharter', {
   id: {
-    type: DataTypes.INTEGER,
+    type: DataTypes.UUID,
     primaryKey: true,
-    autoIncrement: true,
+   defaultValue: DataTypes.UUIDV4,
   },
 
   projectId: {
-    type: DataTypes.INTEGER,
+    type: DataTypes.UUID,
     allowNull: false,
   },
 
   activeVersionId: {
-    type: DataTypes.INTEGER,
+    type: DataTypes.UUID,
     allowNull: true,
   },
 
