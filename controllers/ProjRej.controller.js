@@ -165,10 +165,7 @@ const getMyProjects = async (req, res) => {
     }
 
     // 3. Access control
-    if (!role) {
-      return res.status(403).json({ message: "Access denied" });
-    }
-
+  
     // 4. Success response
     return res.status(200).json({
       data: project,
@@ -181,6 +178,59 @@ const getMyProjects = async (req, res) => {
   }
 };
 
+const getUserRoleInProject = async (req, res) => {
+  try {
+    const projectId = Number(req.params.projectId); // INT
+    const userId = req.params.userId;               // UUID STRING
+
+    if (!projectId || !userId) {
+      return res.status(400).json({ message: "projectId & userId required" });
+    }
+
+    const roleRecord = await ProjectTeam.findOne({
+      where: {
+        projectId: projectId,
+        userId: userId,
+      },
+      attributes: ["role"],
+    });
+
+    if (!roleRecord) {
+      return res.status(404).json({ role: null });
+    }
+
+    return res.status(200).json({ role: roleRecord.role });
+
+  } catch (err) {
+    console.error("GET USER ROLE FAILED:", err);
+    return res.status(500).json({ message: "Role fetch failed" });
+  }
+};
+
+const getallprojectmembers = async (req, res) => {
+  try {
+    const projectId = req.params.id;
+    const isLeader = await ProjectTeam.findOne({
+      where: {
+        projectId,
+        userId: req.user.id,
+        role: "TEAM_LEAD",
+      },
+    });
+    if (!isLeader) {
+      return res.status(403).json({ message: "Forbidden: Not a team leader" });
+    }
+    const members = await ProjectTeam.findAll({
+      where: { projectId },
+      attributes: ["userId", "role"],
+    });
+    return res.status(200).json({ data: members });
+  } catch (err) {
+    console.error("GET PROJECT MEMBERS FAILED:", err);
+    return res.status(500).json({ message: "Failed to retrieve project members" });
+  }
+};
 
 
-module.exports = { createProjectRegistration, getMyProjects, getProjectById };
+
+module.exports = { createProjectRegistration, getMyProjects, getProjectById, getUserRoleInProject, getallprojectmembers };

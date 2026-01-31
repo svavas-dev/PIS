@@ -3,7 +3,7 @@ const router = express.Router();
 
 const auth = require("../middleware/auth");
 const validateProjReg = require("../middleware/joivalidation");
-const { createProjectRegistration, getMyProjects, getProjectById }  = require("../controllers/ProjRej.controller");
+const { createProjectRegistration, getMyProjects, getProjectById, getUserRoleInProject, getallprojectmembers }  = require("../controllers/ProjRej.controller");
 const requirePermission =  require("../middleware/requirePermission");
 // Team leader submits project
 router.post(
@@ -23,6 +23,17 @@ auth,
     "/project/:id",
     auth,
         getProjectById
+);
+router.get(
+    "/project/:projectId/role/:userId",
+    auth,
+     getUserRoleInProject
+); 
+
+router.get(
+    "/project/:id/members",
+    auth,
+    getallprojectmembers
 );
 
 module.exports = router;

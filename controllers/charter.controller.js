@@ -194,10 +194,18 @@ const getCharterVersionsByProject = async (req, res) => {
       });
     }
 
-    const versions = await ProjectVersion.findAll({
-      where: { charterId: charter.id },
-      order: [["versionNumber", "DESC"]],
-    });
+const versions = await ProjectVersion.findAll({
+  where: { charterId: charter.id },
+  order: [["versionNumber", "DESC"]],
+  include: [
+    {
+      model: CSF,
+      as: "csfs",
+      attributes: ["id"], // we only need count
+    },
+  ],
+});
+
 
     return res.status(200).json({
       activeVersionId: charter.activeVersionId,
@@ -241,9 +249,9 @@ const acceptCharterVersion = async (req, res) => {
     const userId = req.user.id;
     const { versionId } = req.params;
 
-    /**
-     * Fetch version
-     */
+    /* ===============================
+       1️⃣ Fetch Version WITH Charter
+    =============================== */
     const version = await ProjectVersion.findByPk(versionId, {
       include: [
         {
@@ -251,45 +259,59 @@ const acceptCharterVersion = async (req, res) => {
           as: "charter",
         },
       ],
+      transaction,
     });
 
     if (!version) {
-      return res.status(404).json({
-        message: "Charter version not found",
+      await transaction.rollback();
+      return res.status(404).json({ message: "Charter version not found" });
+    }
+
+    /* ===============================
+       2️⃣ Get Charter via alias
+    =============================== */
+    const charter = version.charter; // ✅ correct
+
+    if (!charter) {
+      await transaction.rollback();
+      return res.status(500).json({
+        message: "Charter relation missing on version",
       });
     }
 
-    /**
-     * Fetch project (for leader check)
-     */
-    const charter = version.charter;
+    /* ===============================
+       3️⃣ Fetch Project
+    =============================== */
+    const project = await ProjReg.findByPk(charter.projectId, { transaction });
 
-    const project = await ProjReg.findByPk(charter.projectId);
     if (!project) {
+      await transaction.rollback();
       return res.status(404).json({ message: "Project not found" });
     }
 
-    /**
-     * Leader-only acceptance
-     */
+    /* ===============================
+       4️⃣ Only Leader Can Accept
+    =============================== */
     if (project.ProjectLeaderId !== userId) {
+      await transaction.rollback();
       return res.status(403).json({
         message: "Only project leader can accept a charter",
       });
     }
 
-    /**
-     * Only DRAFT can be accepted
-     */
+    /* ===============================
+       5️⃣ Only DRAFT can be accepted
+    =============================== */
     if (version.validationStatus !== "DRAFT") {
+      await transaction.rollback();
       return res.status(409).json({
         message: "Only DRAFT versions can be accepted",
       });
     }
 
-    /**
-     * Archive previously accepted version (if any)
-     */
+    /* ===============================
+       6️⃣ Archive old accepted version
+    =============================== */
     await ProjectVersion.update(
       { validationStatus: "ARCHIVED" },
       {
@@ -301,17 +323,17 @@ const acceptCharterVersion = async (req, res) => {
       }
     );
 
-    /**
-     * Accept this version
-     */
+    /* ===============================
+       7️⃣ Accept this version
+    =============================== */
     await version.update(
       { validationStatus: "ACCEPTED" },
       { transaction }
     );
 
-    /**
-     * Make this version active
-     */
+    /* ===============================
+       8️⃣ Set as ACTIVE version
+    =============================== */
     await charter.update(
       { activeVersionId: version.id },
       { transaction }
@@ -326,12 +348,14 @@ const acceptCharterVersion = async (req, res) => {
 
   } catch (err) {
     await transaction.rollback();
-    console.error("ACCEPT CHARTER FAILED", err);
+    console.error("🔥 ACCEPT CHARTER FAILED", err);
     return res.status(500).json({
       message: "Failed to accept charter version",
+      error: err.message,
     });
   }
 };
+
 
 const createNewCharterVersion = async (req, res) => {
   const transaction = await sequelize.transaction();
@@ -577,5 +601,41 @@ const updateCharterVersion = async (req, res) => {
     });
   }
 };
+const getProjectCSFs = async (projectId) => {
+  try {
+    // 🔹 Ensure projectId is number
+    const pid = Number(projectId);
 
-module.exports = { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion };
+    if (!pid) {
+      return [];
+    }
+
+    // 🔹 Get charter row
+    const charter = await ProjectCharter.findOne({
+      where: { projectId: pid },
+      attributes: ["activeVersionId"],
+      raw: true,
+    });
+
+    // 🔹 No charter OR no active version yet
+    if (!charter || !charter.activeVersionId) {
+      return [];
+    }
+
+    // 🔹 Get CSFs linked to active version
+    const csfs = await CSF.findAll({
+      where: { charterVersionId: charter.activeVersionId },
+      attributes: ["id", "objective"],
+      raw: true,
+    });
+
+    return csfs;
+
+  } catch (err) {
+    console.error("❌ getProjectCSFs DB error:", err.message);
+    return []; // NEVER crash API
+  }
+};
+
+
+module.exports = { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion, getProjectCSFs };
