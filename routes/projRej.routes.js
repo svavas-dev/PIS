@@ -31,7 +31,7 @@ router.get(
 ); 
 
 router.get(
-    "/project/:id/members",
+    "/project/:projectId/members",
     auth,
     getallprojectmembers
 );

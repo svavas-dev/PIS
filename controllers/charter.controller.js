@@ -601,39 +601,35 @@ const updateCharterVersion = async (req, res) => {
     });
   }
 };
-const getProjectCSFs = async (projectId) => {
+const getProjectCSFs = async (req, res) => {
   try {
-    // 🔹 Ensure projectId is number
-    const pid = Number(projectId);
+    const { projectId } = req.params; // ✅ UUID STRING — DO NOT CONVERT
 
-    if (!pid) {
-      return [];
+    if (!projectId) {
+      return res.status(400).json({ message: "ProjectId required" });
     }
 
-    // 🔹 Get charter row
     const charter = await ProjectCharter.findOne({
-      where: { projectId: pid },
+      where: { projectId },   // ✅ STRING MATCH
       attributes: ["activeVersionId"],
       raw: true,
     });
 
-    // 🔹 No charter OR no active version yet
     if (!charter || !charter.activeVersionId) {
-      return [];
+      return res.status(200).json({ data: [] });
     }
 
-    // 🔹 Get CSFs linked to active version
     const csfs = await CSF.findAll({
       where: { charterVersionId: charter.activeVersionId },
       attributes: ["id", "objective"],
       raw: true,
     });
 
-    return csfs;
+    return res.status(200).json({ data: csfs });
 
   } catch (err) {
-    console.error("❌ getProjectCSFs DB error:", err.message);
-    return []; // NEVER crash API
+    console.error("❌ getProjectCSFs DB error:", err);
+    return res.status(500).json({ message: "Failed to fetch CSFs" });
   }
 };
 

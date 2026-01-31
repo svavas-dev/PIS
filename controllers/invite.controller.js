@@ -60,6 +60,8 @@ const sendInviteByUsername = async (req, res) => {
     });
   }
 };
+const iamService = require("../services/iam.services");
+
 const getSentProjectRequests = async (req, res) => {
   try {
     const senderId = req.user.id;
@@ -69,10 +71,21 @@ const getSentProjectRequests = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    return res.status(200).json({ requests });
+    const enriched = await Promise.all(
+      requests.map(async (r) => {
+        const profile = await iamService.getUserProfile(
+          r.receiverId,
+          req.headers.authorization
+        );
+
+        return { ...r.toJSON(), profile };
+      })
+    );
+
+    res.status(200).json({ requests: enriched });
   } catch (error) {
     console.error("Error fetching sent requests:", error);
-    return res.status(500).json({ message: "Internal server error" });
+    res.status(500).json({ message: "Internal server error" });
   }
 };
 

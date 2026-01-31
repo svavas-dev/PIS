@@ -10,6 +10,7 @@ const sequelize = require("./config/db");
 const projRegRoutes = require("./routes/projRej.routes");
 const requestRoutes = require("./routes/request.routes");
 const charterRoutes = require("./routes/charter.routes");
+const inviteRoutes = require("./routes/invites.routes");
 // Middlewares
 app.use(cors());
 app.use(express.json());
@@ -51,6 +52,7 @@ app.use((err, req, res, next) => {
 app.use("/api/projreg", projRegRoutes);
 app.use("/api/requests", requestRoutes);
 app.use("/api/charter", charterRoutes);
+app.use("/api/invites", inviteRoutes);
 // Connect to DB and start server
  sequelize.authenticate()
     .then(() => {

@@ -180,18 +180,19 @@ const getMyProjects = async (req, res) => {
 
 const getUserRoleInProject = async (req, res) => {
   try {
-    const projectId = Number(req.params.projectId); // INT
-    const userId = req.params.userId;               // UUID STRING
+    const projectId = req.params.projectId; // ✅ UUID STRING
+    const userId = req.params.userId;       // ✅ UUID STRING
+
+    console.log("🔍 ROLE CHECK IN PIS");
+    console.log("projectId:", projectId);
+    console.log("userId:", userId);
 
     if (!projectId || !userId) {
       return res.status(400).json({ message: "projectId & userId required" });
     }
 
     const roleRecord = await ProjectTeam.findOne({
-      where: {
-        projectId: projectId,
-        userId: userId,
-      },
+      where: { projectId, userId },
       attributes: ["role"],
     });
 
@@ -209,7 +210,12 @@ const getUserRoleInProject = async (req, res) => {
 
 const getallprojectmembers = async (req, res) => {
   try {
-    const projectId = req.params.id;
+    const projectId = req.params.projectId;
+
+    console.log("📌 MEMBERS API HIT");
+    console.log("Project:", projectId);
+    console.log("User:", req.user.id);
+
     const isLeader = await ProjectTeam.findOne({
       where: {
         projectId,
@@ -217,16 +223,24 @@ const getallprojectmembers = async (req, res) => {
         role: "TEAM_LEAD",
       },
     });
+
     if (!isLeader) {
+      console.log("❌ Not a team leader");
       return res.status(403).json({ message: "Forbidden: Not a team leader" });
     }
+
     const members = await ProjectTeam.findAll({
       where: { projectId },
       attributes: ["userId", "role"],
+      raw: true,
     });
+
+    console.log("✅ MEMBERS FETCHED:", members);
+
     return res.status(200).json({ data: members });
+
   } catch (err) {
-    console.error("GET PROJECT MEMBERS FAILED:", err);
+    console.error("🔥 GET PROJECT MEMBERS FAILED:", err);
     return res.status(500).json({ message: "Failed to retrieve project members" });
   }
 };

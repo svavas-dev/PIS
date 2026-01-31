@@ -1,7 +1,7 @@
 {
   "development": {
     "username": "root",
-    "password": "Hitansh2005@",
+    "password": "nitya@dixit",
     "database": "sthitih_pis_db",
     "host": "127.0.0.1",
     "dialect": "mysql"

@@ -3,7 +3,7 @@ const  Sequelize  = require('sequelize');
 require('dotenv').config();
 const sequelize
     = new Sequelize
-    ('sthitih_PIS_db', 'root', 'Hitansh2005@', {
+    ('sthitih_PIS_db', 'root', 'nitya@dixit', {
     host: 'localhost',
     dialect: 'mysql',
     logging: false,
