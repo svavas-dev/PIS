@@ -4,13 +4,14 @@ const ProjectCharter = require("./project_charter");
 const ProjectVersion = require("./project_versions");
 const CSF = require("./csfs");
 
-/* ============================
-   PROJECT ↔ TEAM ASSOCIATION
-============================ */
+/* =====================================================
+   PROJECT ↔ TEAM
+===================================================== */
 
 ProjReg.hasMany(ProjectTeam, {
   foreignKey: "projectId",
   as: "teamMembers",
+  onDelete: "CASCADE",
 });
 
 ProjectTeam.belongsTo(ProjReg, {
@@ -18,9 +19,9 @@ ProjectTeam.belongsTo(ProjReg, {
   as: "project",
 });
 
-/* ============================
-   PROJECT ↔ CHARTER
-============================ */
+/* =====================================================
+   PROJECT ↔ CHARTER (1–1)
+===================================================== */
 
 ProjReg.hasOne(ProjectCharter, {
   foreignKey: "projectId",
@@ -33,9 +34,9 @@ ProjectCharter.belongsTo(ProjReg, {
   as: "project",
 });
 
-/* ============================
-   CHARTER ↔ VERSIONS
-============================ */
+/* =====================================================
+   CHARTER ↔ VERSIONS (1–Many)
+===================================================== */
 
 ProjectCharter.hasMany(ProjectVersion, {
   foreignKey: "charterId",
@@ -48,14 +49,15 @@ ProjectVersion.belongsTo(ProjectCharter, {
   as: "charter",
 });
 
-/* ============================
-   VERSION ↔ CSFs
-============================ */
+/* =====================================================
+   VERSION ↔ CSFs (THIS IS WHERE BUG WAS)
+===================================================== */
 
 ProjectVersion.hasMany(CSF, {
   foreignKey: "charterVersionId",
   as: "csfs",
   onDelete: "CASCADE",
+  hooks: true,                 // 🔥 REQUIRED FOR CASCADE
 });
 
 CSF.belongsTo(ProjectVersion, {
@@ -63,9 +65,19 @@ CSF.belongsTo(ProjectVersion, {
   as: "version",
 });
 
-/* ============================
-   EXPORT MODELS
-============================ */
+/* =====================================================
+   🔥 SUPER IMPORTANT (MISSING EARLIER)
+   ENSURE FK EXISTS IN MODEL SYNC ORDER
+===================================================== */
+
+ProjectCharter.hasMany(CSF, {
+  foreignKey: "charterVersionId",
+  constraints: false, // prevents Sequelize from mis-resolving nested includes
+});
+
+/* =====================================================
+   EXPORT
+===================================================== */
 
 module.exports = {
   ProjReg,

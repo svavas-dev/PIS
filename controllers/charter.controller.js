@@ -20,7 +20,7 @@ const createCharter = async (req, res) => {
       sponsor,
       approvalDate,
       risksAndChallenges,
-      csfs,
+      csfs = [],   // ✅ default safety
     } = req.body;
 
     const project = await ProjReg.findByPk(projectId);
@@ -28,9 +28,6 @@ const createCharter = async (req, res) => {
       return res.status(404).json({ message: "Project not found" });
     }
 
-    /**
-     * ✅ NEW: allow any project member OR leader
-     */
     const isLeader = project.ProjectLeaderId === userId;
 
     const isMember = await ProjectTeam.findOne({
@@ -43,10 +40,6 @@ const createCharter = async (req, res) => {
       });
     }
 
-    /**
-     * ❗ Still only ONE charter per project
-     * Versions handle edits later
-     */
     const existingCharter = await ProjectCharter.findOne({
       where: { projectId },
     });
@@ -57,9 +50,9 @@ const createCharter = async (req, res) => {
       });
     }
 
-    /**
-     * CSF validation
-     */
+    /* ===============================
+       ✅ CSF WEIGHT VALIDATION
+    =============================== */
     const totalWeight = csfs.reduce(
       (sum, csf) => sum + Number(csf.weight || 0),
       0
@@ -72,17 +65,14 @@ const createCharter = async (req, res) => {
       });
     }
 
-    /**
-     * Create charter shell
-     */
+    /* ===============================
+       CREATE CHARTER + VERSION
+    =============================== */
     const charter = await ProjectCharter.create(
       { projectId },
       { transaction }
     );
 
-    /**
-     * Create FIRST version (always DRAFT)
-     */
     const version = await ProjectVersion.create(
       {
         charterId: charter.id,
@@ -98,25 +88,30 @@ const createCharter = async (req, res) => {
       { transaction }
     );
 
-    /**
-     * CSFs
-     */
+    /* ===============================
+       🔥 FRONTEND → DB MAPPING
+    =============================== */
     const csfRows = csfs.map(csf => ({
       charterVersionId: version.id,
+
+      // direct
       objective: csf.objective,
-      targetOutcome: csf.targetOutcome,
+
+      // renamed fields
+      targetOutcome: csf.keyDeliverables,
+      projectedTRL: csf.trl,
+      projectedBudget: csf.budget,
       weight: csf.weight,
-      projectedTRL: csf.projectedTRL,
-      projectedTimeline: csf.projectedTimeline,
-      projectedBudget: csf.projectedBudget,
+
+      // nested timeline stored as JSON
+      projectedTimeline: JSON.stringify({
+        start: csf.startDate,
+        end: csf.endDate,
+      }),
     }));
 
     await CSF.bulkCreate(csfRows, { transaction });
 
-    /**
-     * Active version still points to latest CREATED
-     * (acceptance logic will override later)
-     */
     await charter.update(
       { activeVersionId: version.id },
       { transaction }
@@ -149,16 +144,40 @@ const getActiveCharterByProject = async (req, res) => {
       return res.status(200).json({ charter: null });
     }
 
-    const version = await ProjectVersion.findByPk(
-      charter.activeVersionId,
-      {
-        include: [{ model: CSF, as: "csfs" }],
-      }
-    );
+    const version = await ProjectVersion.findByPk(charter.activeVersionId, {
+      include: [{ model: CSF, as: "csfs" }],
+    });
 
     if (!version) {
       return res.status(200).json({ charter: null });
     }
+
+    /* ===============================
+       🔥 DB → FRONTEND SAFE MAPPING
+    =============================== */
+    const mappedCSFs = (version.csfs || []).map((csf) => {
+      let timeline = {};
+
+      // ✅ timeline stored as STRING → convert back to object
+      try {
+        timeline = csf.projectedTimeline
+          ? JSON.parse(csf.projectedTimeline)
+          : {};
+      } catch {
+        timeline = {};
+      }
+
+      return {
+        id: csf.id,
+        objective: csf.objective || "",
+        keyDeliverables: csf.targetOutcome || "",
+        weight: Number(csf.weight) || 0,
+        trl: Number(csf.projectedTRL) || 1,
+        startDate: timeline.start || "",
+        endDate: timeline.end || "",
+        budget: Number(csf.projectedBudget) || 0,
+      };
+    });
 
     return res.status(200).json({
       charter: {
@@ -170,7 +189,7 @@ const getActiveCharterByProject = async (req, res) => {
         stakeholders: version.stakeholders,
         sponsor: version.sponsor,
         risksAndChallenges: version.risksAndChallenges,
-        csfs: version.csfs,
+        csfs: mappedCSFs, // ✅ UI-ready
       },
     });
 
@@ -179,6 +198,7 @@ const getActiveCharterByProject = async (req, res) => {
     return res.status(500).json({ message: "Failed to fetch active charter" });
   }
 };
+
 const getCharterVersionsByProject = async (req, res) => {
   try {
     const projectId = req.params.projectId;
@@ -201,7 +221,17 @@ const versions = await ProjectVersion.findAll({
     {
       model: CSF,
       as: "csfs",
-      attributes: ["id"], // we only need count
+      attributes: [
+  "id",
+  "objective",
+  "targetOutcome",
+  "weight",
+  "projectedTRL",
+  "projectedTimeline",
+  "projectedBudget",
+ 
+],
+ // we only need count
     },
   ],
 });
@@ -603,20 +633,16 @@ const updateCharterVersion = async (req, res) => {
 };
 const getProjectCSFs = async (req, res) => {
   try {
-    const { projectId } = req.params; // ✅ UUID STRING — DO NOT CONVERT
-
-    if (!projectId) {
-      return res.status(400).json({ message: "ProjectId required" });
-    }
+    const { projectId } = req.params;
 
     const charter = await ProjectCharter.findOne({
-      where: { projectId },   // ✅ STRING MATCH
+      where: { projectId },
       attributes: ["activeVersionId"],
       raw: true,
     });
 
-    if (!charter || !charter.activeVersionId) {
-      return res.status(200).json({ data: [] });
+    if (!charter?.activeVersionId) {
+      return res.status(200).json({ data: [] }); // MUST be data
     }
 
     const csfs = await CSF.findAll({
@@ -625,11 +651,11 @@ const getProjectCSFs = async (req, res) => {
       raw: true,
     });
 
-    return res.status(200).json({ data: csfs });
+    return res.status(200).json({ data: csfs }); // MUST be data
 
   } catch (err) {
-    console.error("❌ getProjectCSFs DB error:", err);
-    return res.status(500).json({ message: "Failed to fetch CSFs" });
+    console.error("❌ getProjectCSFs error:", err);
+    return res.status(500).json({ data: [] }); // NOT message
   }
 };
 
