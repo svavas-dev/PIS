@@ -120,15 +120,14 @@ const respondToProjectRequest = async (req, res) => {
     const { requestId, action } = req.body;
     const userId = req.user.id;
 
+    console.log("RESPOND BODY:", req.body);
+
     if (!["ACCEPTED", "REJECTED"].includes(action)) {
       return res.status(400).json({ message: "Invalid action" });
     }
 
     const request = await project_requests.findOne({
-      where: {
-        id: requestId,
-        receiverId: userId,
-      },
+      where: { id: requestId, receiverId: userId },
     });
 
     if (!request) {
@@ -136,9 +135,28 @@ const respondToProjectRequest = async (req, res) => {
     }
 
     if (request.status !== "PENDING") {
-      return res.status(400).json({
-        message: "Request already processed",
+      return res.status(400).json({ message: "Already processed" });
+    }
+
+    // ⭐ ONLY when ACCEPTED
+    if (action === "ACCEPTED") {
+      const existingMember = await projectTeam.findOne({
+        where: {
+          projectId: request.projectId,
+          userId: request.senderId,   // ✅ CORRECT USER
+        },
       });
+
+      if (!existingMember) {
+        await projectTeam.create({
+          projectId: request.projectId,
+          userId: request.senderId,   // ✅ PERSON WHO JOINED
+          role: "TEAM_MEMBER",
+        });
+        console.log("✅ Applicant added to project_team");
+      } else {
+        console.log("⚠️ Already a team member");
+      }
     }
 
     request.status = action;
@@ -149,10 +167,11 @@ const respondToProjectRequest = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Error responding to project request:", error);
+    console.error("Respond request error:", error);
     return res.status(500).json({ message: "Internal server error" });
   }
 };
+
 const viewProjectRequests = async (req, res) => {
   try {
     const userId = req.user.id;

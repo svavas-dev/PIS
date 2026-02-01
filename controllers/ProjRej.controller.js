@@ -208,43 +208,66 @@ const getUserRoleInProject = async (req, res) => {
   }
 };
 
+const axios = require("axios");
+
 const getallprojectmembers = async (req, res) => {
   try {
     const projectId = req.params.projectId;
 
-    console.log("📌 MEMBERS API HIT");
-    console.log("Project:", projectId);
-    console.log("User:", req.user.id);
-
-    const isLeader = await ProjectTeam.findOne({
-      where: {
-        projectId,
-        userId: req.user.id,
-        role: "TEAM_LEAD",
-      },
-    });
-
-    if (!isLeader) {
-      console.log("❌ Not a team leader");
-      return res.status(403).json({ message: "Forbidden: Not a team leader" });
+    // 🔐 Only leader can view full team
+    const project = await ProjReg.findByPk(projectId);
+    if (!project || project.ProjectLeaderId !== req.user.id) {
+      return res.status(403).json({ message: "Forbidden: Not project leader" });
     }
 
+    // 📌 Get team members from PIS DB
     const members = await ProjectTeam.findAll({
       where: { projectId },
       attributes: ["userId", "role"],
       raw: true,
     });
 
-    console.log("✅ MEMBERS FETCHED:", members);
+    // 🔥 ENRICH EACH MEMBER FROM IAM
+    const enriched = await Promise.all(
+      members.map(async (m) => {
+        try {
+          const iamRes = await axios.get(
+            `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
+            {
+              params: { username: m.userId }, // IAM search supports LIKE
+              headers: { Authorization: req.headers.authorization },
+            }
+          );
 
-    return res.status(200).json({ data: members });
+          const profile = iamRes.data.users?.[0];
+
+          return {
+            id: m.userId,
+            role: m.role,
+            name:
+              profile?.Firstname && profile?.lastname
+                ? `${profile.Firstname} ${profile.lastname}`
+                : profile?.username || "User",
+            email: profile?.email || "",
+          };
+        } catch (err) {
+          console.log("⚠️ IAM lookup failed for:", m.userId);
+          return {
+            id: m.userId,
+            role: m.role,
+            name: "Unknown User",
+            email: "",
+          };
+        }
+      })
+    );
+
+    return res.status(200).json({ data: enriched });
 
   } catch (err) {
-    console.error("🔥 GET PROJECT MEMBERS FAILED:", err);
-    return res.status(500).json({ message: "Failed to retrieve project members" });
+    console.error("🔥 GET MEMBERS ERROR:", err);
+    return res.status(500).json({ message: "Failed to retrieve members" });
   }
 };
-
-
 
 module.exports = { createProjectRegistration, getMyProjects, getProjectById, getUserRoleInProject, getallprojectmembers };

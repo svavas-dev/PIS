@@ -20,8 +20,9 @@ app.use(morgan("combined", {
     write: (message) => console.log(message.trim())
   }}));
 // Health Check
+
 app.get("/", (req, res) => {
-    res.send("PIS is running...");
+    res.send("PIS is running..........");
 });
 
 // Swagger setup
@@ -45,14 +46,20 @@ const swaggerOptions = {
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
 
-app.use((err, req, res, next) => {
-    console.error("Server Error:", err);
-    res.status(500).json({ message: "Internal Server Error" });
+app.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
 });
+
 app.use("/api/projreg", projRegRoutes);
 app.use("/api/requests", requestRoutes);
 app.use("/api/charter", charterRoutes);
 app.use("/api/invites", inviteRoutes);
+
+app.use((err, req, res, next) => {
+    console.error("Server Error:", err);
+    res.status(500).json({ message: "Internal Server Error" });
+});
 // Connect to DB and start server
  sequelize.authenticate()
     .then(() => {

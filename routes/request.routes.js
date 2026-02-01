@@ -32,6 +32,6 @@ router.get("/requests/myrequests", auth, getProjectRequests);
  * Respond to a project request (ACCEPTED or REJECTED)
  * Example: POST /requests/respond
  * */
-router.post("/requests/respond", auth, requirePermission("RESPOND_TO_PROJ_REQ"), respondToProjectRequest);
+router.post("/requests/respond", auth, respondToProjectRequest);
 
 module.exports = router;
