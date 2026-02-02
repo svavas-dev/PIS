@@ -227,27 +227,30 @@ const getallprojectmembers = async (req, res) => {
       raw: true,
     });
 
-    // 🔥 ENRICH EACH MEMBER FROM IAM
+    // 🔥 ENRICH EACH MEMBER FROM IAM PROFILE SERVICE
     const enriched = await Promise.all(
       members.map(async (m) => {
         try {
+          // ✅ Correct endpoint based on your IAM code
           const iamRes = await axios.get(
-            `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
+            `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${m.userId}`,
             {
-              params: { username: m.userId }, // IAM search supports LIKE
               headers: { Authorization: req.headers.authorization },
             }
           );
 
-          const profile = iamRes.data.users?.[0];
+          const profile = iamRes.data;
+
+          const fullName =
+            profile?.Firstname && profile?.lastname
+              ? `${profile.Firstname} ${profile.lastname}`
+              : profile?.username ||
+                `User-${m.userId.substring(0, 4)}`;
 
           return {
             id: m.userId,
             role: m.role,
-            name:
-              profile?.Firstname && profile?.lastname
-                ? `${profile.Firstname} ${profile.lastname}`
-                : profile?.username || "User",
+            name: fullName,
             email: profile?.email || "",
           };
         } catch (err) {
@@ -255,7 +258,7 @@ const getallprojectmembers = async (req, res) => {
           return {
             id: m.userId,
             role: m.role,
-            name: "Unknown User",
+            name: `User-${m.userId.substring(0, 4)}`,
             email: "",
           };
         }
