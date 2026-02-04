@@ -97,6 +97,7 @@ const createProjectRegistration = async (req, res) => {
 };
 const { Op } = require("sequelize");
 
+
 const getMyProjects = async (req, res) => {
   try {
     if (!req.user || !req.user.id) {
@@ -105,21 +106,18 @@ const getMyProjects = async (req, res) => {
 
     const userId = req.user.id;
 
-    // sanity log (can remove later)
-    console.log("ProjReg associations:", Object.keys(ProjReg.associations));
-
     const projects = await ProjReg.findAll({
       where: {
         [Op.or]: [
           { ProjectLeaderId: userId },
-          { "$teamMembers.userId$": userId }, // ✅ FIXED
+          { "$teamMembers.userId$": userId },
         ],
       },
       include: [
         {
           model: ProjectTeam,
-          as: "teamMembers",               // ✅ REQUIRED
-          attributes: [],
+          as: "teamMembers",
+          attributes: ["userId"],   // ✅ correct column name
           required: false,
         },
       ],
@@ -127,7 +125,20 @@ const getMyProjects = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    return res.status(200).json({ data: projects });
+    // 🔥 Format for frontend
+    const formattedProjects = projects.map((project) => {
+      const p = project.toJSON();
+
+      return {
+        id: p.id,
+        projectTitle: p.projectTitle,
+        Teamname: p.Teamname,
+        projectCategory: p.projectCategory ?? "Software", // fallback
+       memberCount: (p.teamMembers ? p.teamMembers.length : 0) + 1,
+      };
+    });
+
+    return res.status(200).json({ data: formattedProjects });
 
   } catch (err) {
     console.error("GET MY PROJECTS FAILED:", err);
