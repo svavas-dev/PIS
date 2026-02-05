@@ -11,6 +11,7 @@ const projRegRoutes = require("./routes/projRej.routes");
 const requestRoutes = require("./routes/request.routes");
 const charterRoutes = require("./routes/charter.routes");
 const inviteRoutes = require("./routes/invites.routes");
+const documentRoutes = require("./routes/document.routes")
 // Middlewares
 app.use(cors());
 app.use(express.json());
@@ -50,12 +51,13 @@ app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
+app.use('/uploads', express.static('uploads'));
 
 app.use("/api/projreg", projRegRoutes);
 app.use("/api/requests", requestRoutes);
 app.use("/api/charter", charterRoutes);
 app.use("/api/invites", inviteRoutes);
-
+app.use("/api/docs", documentRoutes)
 app.use((err, req, res, next) => {
     console.error("Server Error:", err);
     res.status(500).json({ message: "Internal Server Error" });

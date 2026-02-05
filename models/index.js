@@ -3,7 +3,7 @@ const ProjectTeam = require("./project_team");
 const ProjectCharter = require("./project_charter");
 const ProjectVersion = require("./project_versions");
 const CSF = require("./csfs");
-
+const document = require("./documents")
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
@@ -85,4 +85,5 @@ module.exports = {
   ProjectCharter,
   ProjectVersion,
   CSF,
+  document
 };
