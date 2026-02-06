@@ -3,11 +3,13 @@ const ProjectTeam = require("./project_team");
 const ProjectCharter = require("./project_charter");
 const ProjectVersion = require("./project_versions");
 const CSF = require("./csfs");
-const document = require("./documents")
+const document = require("./documents");
+const Department = require("./departments");
+const DepartmentMember = require("./departmentmember");
+
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
-
 ProjReg.hasMany(ProjectTeam, {
   foreignKey: "projectId",
   as: "teamMembers",
@@ -22,7 +24,6 @@ ProjectTeam.belongsTo(ProjReg, {
 /* =====================================================
    PROJECT ↔ CHARTER (1–1)
 ===================================================== */
-
 ProjReg.hasOne(ProjectCharter, {
   foreignKey: "projectId",
   as: "charter",
@@ -37,7 +38,6 @@ ProjectCharter.belongsTo(ProjReg, {
 /* =====================================================
    CHARTER ↔ VERSIONS (1–Many)
 ===================================================== */
-
 ProjectCharter.hasMany(ProjectVersion, {
   foreignKey: "charterId",
   as: "versions",
@@ -50,14 +50,13 @@ ProjectVersion.belongsTo(ProjectCharter, {
 });
 
 /* =====================================================
-   VERSION ↔ CSFs (THIS IS WHERE BUG WAS)
+   VERSION ↔ CSFs
 ===================================================== */
-
 ProjectVersion.hasMany(CSF, {
   foreignKey: "charterVersionId",
   as: "csfs",
   onDelete: "CASCADE",
-  hooks: true,                 // 🔥 REQUIRED FOR CASCADE
+  hooks: true,
 });
 
 CSF.belongsTo(ProjectVersion, {
@@ -66,24 +65,68 @@ CSF.belongsTo(ProjectVersion, {
 });
 
 /* =====================================================
-   🔥 SUPER IMPORTANT (MISSING EARLIER)
-   ENSURE FK EXISTS IN MODEL SYNC ORDER
+   FK ORDER FIX
 ===================================================== */
-
 ProjectCharter.hasMany(CSF, {
   foreignKey: "charterVersionId",
-  constraints: false, // prevents Sequelize from mis-resolving nested includes
+  constraints: false,
+});
+
+/* =====================================================
+   PROJECT ↔ DEPARTMENTS
+===================================================== */
+ProjReg.hasMany(Department, {
+  foreignKey: "projectId",
+  as: "departments",
+  onDelete: "CASCADE",
+});
+
+Department.belongsTo(ProjReg, {
+  foreignKey: "projectId",
+  as: "project",
+});
+
+/* =====================================================
+   DEPARTMENT ↔ DEPARTMENT MEMBERS (🔥 FIX FOR COUNT)
+===================================================== */
+Department.hasMany(DepartmentMember, {
+  foreignKey: "departmentId",
+  as: "deptMembers",   // used for COUNT query
+  onDelete: "CASCADE",
+});
+
+DepartmentMember.belongsTo(Department, {
+  foreignKey: "departmentId",
+  as: "department",
+});
+
+/* =====================================================
+   DEPARTMENT ↔ PROJECT TEAM (Many-to-Many)
+===================================================== */
+Department.belongsToMany(ProjectTeam, {
+  through: DepartmentMember,
+  foreignKey: "departmentId",
+  otherKey: "projectTeamId",
+  as: "members",
+});
+
+ProjectTeam.belongsToMany(Department, {
+  through: DepartmentMember,
+  foreignKey: "projectTeamId",
+  otherKey: "departmentId",
+  as: "departments",
 });
 
 /* =====================================================
    EXPORT
 ===================================================== */
-
 module.exports = {
   ProjReg,
   ProjectTeam,
   ProjectCharter,
   ProjectVersion,
   CSF,
-  document
+  document,
+  Department,
+  DepartmentMember,
 };

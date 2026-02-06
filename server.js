@@ -12,6 +12,8 @@ const requestRoutes = require("./routes/request.routes");
 const charterRoutes = require("./routes/charter.routes");
 const inviteRoutes = require("./routes/invites.routes");
 const documentRoutes = require("./routes/document.routes")
+const departmentRoutes = require("./routes/department.routes")
+const teamRoutes = require("./routes/teams.routes")
 // Middlewares
 app.use(cors());
 app.use(express.json());
@@ -58,6 +60,8 @@ app.use("/api/requests", requestRoutes);
 app.use("/api/charter", charterRoutes);
 app.use("/api/invites", inviteRoutes);
 app.use("/api/docs", documentRoutes)
+app.use("/api/dept", departmentRoutes)
+app.use("/api/teams", teamRoutes )
 app.use((err, req, res, next) => {
     console.error("Server Error:", err);
     res.status(500).json({ message: "Internal Server Error" });
@@ -68,7 +72,8 @@ app.use((err, req, res, next) => {
         console.log("✓ Database connected");
 
         // Sync models (optional—but good in dev)
-        return sequelize.sync();
+        return sequelize.sync({ alter: true });
+
     })
     .then(() => {
         const PORT = process.env.PORT || 5000;

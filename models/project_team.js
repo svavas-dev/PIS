@@ -19,7 +19,8 @@ const ProjectTeam = sequelize.define("project_team", {
   role: {
     type: DataTypes.ENUM("TEAM_LEAD", "TEAM_MEMBER"),
     allowNull: false
-  }
+  },
+   joinedAt: { type: DataTypes.DATE, defaultValue: DataTypes.NOW }
 });
 
 module.exports = ProjectTeam;

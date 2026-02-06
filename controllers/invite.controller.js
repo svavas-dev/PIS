@@ -75,26 +75,35 @@ const getSentProjectRequests = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    // 🔥 Enrich each request with IAM profile
+    /* ===============================
+       ENRICH WITH IAM PROFILE SAFELY
+    =============================== */
+
     const enriched = await Promise.all(
       requests.map(async (r) => {
+        let profile = null;
+
         try {
           const iamResponse = await axios.get(
             `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${r.receiverId}`,
             {
               headers: { Authorization: req.headers.authorization },
+              timeout: 3000, // ⏱ prevents hanging if IAM slow
             }
           );
 
-          return {
-            ...r.toJSON(),
-            profile: iamResponse.data || null,
-          };
-
+          profile = iamResponse.data;
         } catch (err) {
-          console.error("IAM fetch error:", err.message);
-          return { ...r.toJSON(), profile: null };
+          console.error(
+            `IAM fetch failed for receiverId=${r.receiverId}:`,
+            err.response?.status || err.message
+          );
         }
+
+        return {
+          ...r.toJSON(),
+          profile,
+        };
       })
     );
 
@@ -105,7 +114,6 @@ const getSentProjectRequests = async (req, res) => {
     return res.status(500).json({ message: "Internal server error" });
   }
 };
-
 module.exports = {
   sendInviteByUsername,
   getSentProjectRequests,

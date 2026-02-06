@@ -18,6 +18,8 @@ module.exports = (req, res, next) => {
 
         next();
     } catch (err) {
-        return res.status(401).json({ message: "Invalid or expired token" });
-    }
+    console.log("JWT VERIFY ERROR:", err.message);
+    return res.status(401).json({ message: "Invalid or expired token" });
+}
+
 };
