@@ -1,4 +1,4 @@
-const { ProjReg, ProjectTeam } =  require("../models");
+const { ProjReg, ProjectTeam, ProjectVersion, CSF, ProjectCharter } =  require("../models");
 
 const createProjectRegistration = async (req, res) => {
   const transaction = await ProjReg.sequelize.transaction();
@@ -222,48 +222,47 @@ const getUserRoleInProject = async (req, res) => {
 const axios = require("axios");
 
 const getallprojectmembers = async (req, res) => {
+ 
   try {
     const projectId = req.params.projectId;
 
-    // 🔐 Only leader can view full team
     const project = await ProjReg.findByPk(projectId);
     if (!project || project.ProjectLeaderId !== req.user.id) {
       return res.status(403).json({ message: "Forbidden: Not project leader" });
     }
 
-    // 📌 Get team members from PIS DB
     const members = await ProjectTeam.findAll({
       where: { projectId },
       attributes: ["userId", "role"],
       raw: true,
     });
+ console.log("PROJECT ID:", projectId);
+console.log("DB MEMBERS:", members);
 
-    // 🔥 ENRICH EACH MEMBER FROM IAM PROFILE SERVICE
     const enriched = await Promise.all(
       members.map(async (m) => {
         try {
-          // ✅ Correct endpoint based on your IAM code
           const iamRes = await axios.get(
             `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${m.userId}`,
-            {
-              headers: { Authorization: req.headers.authorization },
-            }
+            { headers: { Authorization: req.headers.authorization } }
           );
 
-          const profile = iamRes.data;
+          const profile = iamRes.data.user || iamRes.data.data || iamRes.data;
+console.log("IAM FULL RESPONSE:", iamRes.data);
 
           const fullName =
             profile?.Firstname && profile?.lastname
               ? `${profile.Firstname} ${profile.lastname}`
-              : profile?.username ||
-                `User-${m.userId.substring(0, 4)}`;
+              : profile?.username || `User-${m.userId.substring(0, 4)}`;
 
           return {
             id: m.userId,
             role: m.role,
             name: fullName,
-            email: profile?.email || "",
+          email: profile?.username || "",
+   // 🔥 now works
           };
+          
         } catch (err) {
           console.log("⚠️ IAM lookup failed for:", m.userId);
           return {
@@ -282,6 +281,68 @@ const getallprojectmembers = async (req, res) => {
     console.error("🔥 GET MEMBERS ERROR:", err);
     return res.status(500).json({ message: "Failed to retrieve members" });
   }
+  
 };
 
-module.exports = { createProjectRegistration, getMyProjects, getProjectById, getUserRoleInProject, getallprojectmembers };
+const { fn, col } = require("sequelize");
+
+
+
+
+const getProjectInfoCard= async (req, res) => {
+  try {
+    const { projectId } = req.params;
+
+    // 1️⃣ Find charter
+    const charter = await ProjectCharter.findOne({ where: { projectId } });
+    if (!charter || !charter.activeVersionId) {
+      return res.status(404).json({ message: "Active charter not found" });
+    }
+
+    // 2️⃣ Get active version
+    const version = await ProjectVersion.findByPk(charter.activeVersionId);
+
+    // 3️⃣ CSF Aggregation (COUNT + SUM)
+    const csfStats = await CSF.findAll({
+      where: { charterVersionId: version.id },
+      attributes: [
+        [fn("COUNT", col("id")), "totalCSFs"],
+        [fn("SUM", col("projectedBudget")), "totalBudget"]
+      ],
+      raw: true
+    });
+
+    const totalCSFs = parseInt(csfStats[0].totalCSFs || 0);
+    const totalBudget = parseFloat(csfStats[0].totalBudget || 0);
+
+    // 4️⃣ Team count
+    const teamCount = await ProjectTeam.count({ where: { projectId } });
+
+    // 5️⃣ Date logic
+    const startDate = version.approvalDate || null;
+    let endDate = null;
+    let duration = null;
+
+    if (startDate) {
+      endDate = new Date(startDate);
+      endDate.setMonth(endDate.getMonth() + 12); // change later if timeline exists
+      duration = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
+    }
+
+    return res.json({
+      start: startDate,
+      end: endDate,
+      duration: duration ? `${duration} days` : null,
+      budget: totalBudget,
+      csfs: totalCSFs,
+      team: teamCount
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+module.exports = { createProjectRegistration, getMyProjects, getProjectById, 
+  getUserRoleInProject, getallprojectmembers, getProjectInfoCard };
