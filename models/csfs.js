@@ -32,10 +32,14 @@ const CSF = sequelize.define('CSF', {
     type: DataTypes.INTEGER,
   },
 
-  projectedTimeline: {
-    type: DataTypes.STRING,
-  },
+startDate: {
+type: DataTypes.DATE,
 
+},
+endDate: {
+type: DataTypes.DATE,
+
+},
   projectedBudget: {
     type: DataTypes.FLOAT,
   },

@@ -286,23 +286,27 @@ console.log("IAM FULL RESPONSE:", iamRes.data);
 
 const { fn, col } = require("sequelize");
 
-
-
-
-const getProjectInfoCard= async (req, res) => {
+const getProjectInfoCard = async (req, res) => {
   try {
     const { projectId } = req.params;
 
     // 1️⃣ Find charter
     const charter = await ProjectCharter.findOne({ where: { projectId } });
+
     if (!charter || !charter.activeVersionId) {
       return res.status(404).json({ message: "Active charter not found" });
     }
 
     // 2️⃣ Get active version
-    const version = await ProjectVersion.findByPk(charter.activeVersionId);
+    const version = await ProjectVersion.findByPk(
+      charter.activeVersionId
+    );
 
-    // 3️⃣ CSF Aggregation (COUNT + SUM)
+    if (!version) {
+      return res.status(404).json({ message: "Active version not found" });
+    }
+
+    // 3️⃣ CSF Aggregation
     const csfStats = await CSF.findAll({
       where: { charterVersionId: version.id },
       attributes: [
@@ -312,21 +316,25 @@ const getProjectInfoCard= async (req, res) => {
       raw: true
     });
 
-    const totalCSFs = parseInt(csfStats[0].totalCSFs || 0);
-    const totalBudget = parseFloat(csfStats[0].totalBudget || 0);
+    const totalCSFs = parseInt(csfStats[0]?.totalCSFs || 0);
+    const totalBudget = parseFloat(csfStats[0]?.totalBudget || 0);
 
     // 4️⃣ Team count
-    const teamCount = await ProjectTeam.count({ where: { projectId } });
+    const teamCount = await ProjectTeam.count({
+      where: { projectId }
+    });
 
-    // 5️⃣ Date logic
-    const startDate = version.approvalDate || null;
-    let endDate = null;
+    // 5️⃣ Date logic (UPDATED)
+    const startDate = version.projectstart || null;
+    const endDate = version.projectend || null;
+
     let duration = null;
 
-    if (startDate) {
-      endDate = new Date(startDate);
-      endDate.setMonth(endDate.getMonth() + 12); // change later if timeline exists
-      duration = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
+    if (startDate && endDate) {
+      duration = Math.ceil(
+        (new Date(endDate) - new Date(startDate)) /
+        (1000 * 60 * 60 * 24)
+      );
     }
 
     return res.json({

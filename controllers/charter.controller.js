@@ -17,7 +17,8 @@ const createCharter = async (req, res) => {
     const {
       projectAim,
       stakeholders,
-      sponsor,
+     projectstart,
+     projectend,
       approvalDate,
       risksAndChallenges,
       csfs = [],   // ✅ default safety
@@ -80,8 +81,8 @@ const createCharter = async (req, res) => {
         createdBy: userId,
         projectAim,
         stakeholders,
-        sponsor,
-        approvalDate,
+        projectstart,
+        projectend,
         risksAndChallenges,
         validationStatus: "DRAFT",
       },
@@ -102,12 +103,9 @@ const createCharter = async (req, res) => {
       projectedTRL: csf.trl,
       projectedBudget: csf.budget,
       weight: csf.weight,
-
-      // nested timeline stored as JSON
-      projectedTimeline: JSON.stringify({
-        start: csf.startDate,
-        end: csf.endDate,
-      }),
+startDate: csf.startDate,
+endDate: csf.endDate
+     
     }));
 
     await CSF.bulkCreate(csfRows, { transaction });
@@ -156,16 +154,7 @@ const getActiveCharterByProject = async (req, res) => {
        🔥 DB → FRONTEND SAFE MAPPING
     =============================== */
     const mappedCSFs = (version.csfs || []).map((csf) => {
-      let timeline = {};
-
-      // ✅ timeline stored as STRING → convert back to object
-      try {
-        timeline = csf.projectedTimeline
-          ? JSON.parse(csf.projectedTimeline)
-          : {};
-      } catch {
-        timeline = {};
-      }
+  
 
       return {
         id: csf.id,
@@ -173,8 +162,9 @@ const getActiveCharterByProject = async (req, res) => {
         keyDeliverables: csf.targetOutcome || "",
         weight: Number(csf.weight) || 0,
         trl: Number(csf.projectedTRL) || 1,
-        startDate: timeline.start || "",
-        endDate: timeline.end || "",
+      startDate: csf.startDate,
+endDate: csf.endDate,
+
         budget: Number(csf.projectedBudget) || 0,
       };
     });
@@ -186,8 +176,8 @@ const getActiveCharterByProject = async (req, res) => {
         createdAt: version.createdAt,
         validationStatus: version.validationStatus,
         projectAim: version.projectAim,
-        stakeholders: version.stakeholders,
-        sponsor: version.sponsor,
+      projectstart: version.projectstart,
+      projectend: version.projectend,
         risksAndChallenges: version.risksAndChallenges,
         csfs: mappedCSFs, // ✅ UI-ready
       },
@@ -227,7 +217,8 @@ const versions = await ProjectVersion.findAll({
   "targetOutcome",
   "weight",
   "projectedTRL",
-  "projectedTimeline",
+"startDate",
+"endDate",
   "projectedBudget",
  
 ],
@@ -470,8 +461,8 @@ const createNewCharterVersion = async (req, res) => {
         versionNumber: nextVersionNumber,
         createdBy: userId,
         projectAim: baseVersion.projectAim,
-        stakeholders: baseVersion.stakeholders,
-        sponsor: baseVersion.sponsor,
+      projectstart: baseVersion.projectstart,
+      projectend: baseVersion.projectend,
         approvalDate: null,
         risksAndChallenges: baseVersion.risksAndChallenges,
         validationStatus: "DRAFT",
@@ -488,7 +479,8 @@ const createNewCharterVersion = async (req, res) => {
       targetOutcome: csf.targetOutcome,
       weight: csf.weight,
       projectedTRL: csf.projectedTRL,
-      projectedTimeline: csf.projectedTimeline,
+   startDate: csf.startDate,
+   endDate: csf.endDate,
       projectedBudget: csf.projectedBudget,
     }));
 
@@ -525,8 +517,8 @@ const updateCharterVersion = async (req, res) => {
     const {
       projectAim,
       stakeholders,
-      sponsor,
-      approvalDate,
+    projectstart,
+    projectend,
       risksAndChallenges,
       csfs,
     } = req.body;
@@ -589,8 +581,8 @@ const updateCharterVersion = async (req, res) => {
       {
         projectAim,
         stakeholders,
-        sponsor,
-        approvalDate,
+       projectstart,
+       projectend,
         risksAndChallenges,
       },
       { transaction }
@@ -610,7 +602,8 @@ const updateCharterVersion = async (req, res) => {
       targetOutcome: csf.targetOutcome,
       weight: csf.weight,
       projectedTRL: csf.projectedTRL,
-      projectedTimeline: csf.projectedTimeline,
+    startDate: csf.startDate,
+    endDate: csf.endDate,
       projectedBudget: csf.projectedBudget,
     }));
 

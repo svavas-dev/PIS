@@ -33,37 +33,35 @@ const ProjectVersion = sequelize.define('ProjectVersion', {
     type: DataTypes.JSON, // structured array if needed
   },
 
-  sponsor: {
-    type: DataTypes.STRING,
-  },
+ projectstart: {
+type: DataTypes.DATE,
 
-  approvalDate: {
-    type: DataTypes.DATE,
-  },
+ },
+ projectend: {
+type: DataTypes.DATE,
+
+ },
 
   risksAndChallenges: {
     type: DataTypes.TEXT,
   },
 
-  // ===== SYSTEM / INTELLIGENCE =====
-  smartScore: {
-    type: DataTypes.INTEGER,
-  },
+
+ 
 
   validationStatus: {
     type: DataTypes.ENUM(
       'DRAFT',
       'SUBMITTED',
       'ACCEPTED',
-      'NEEDS_REVISION',
+      'ARCHIVED',
+    
       'REJECTED'
     ),
     defaultValue: 'DRAFT',
   },
 
-  systemRemarks: {
-    type: DataTypes.JSON,
-  },
+
 
 }, {
   tableName: 'project_versions',
