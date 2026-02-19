@@ -1,4 +1,4 @@
-const sequelize = require('../../PIS/config/db');
+const sequelize = require('../config/db')
 const DataTypes = require('sequelize');
 
 const ProjectCharter = sequelize.define('ProjectCharter', {
