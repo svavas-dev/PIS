@@ -1,5 +1,5 @@
 const { ProjReg, ProjectCharter, ProjectVersion, CSF, ProjectTeam } = require("../models");
-const sequelize = require("../../PIS/config/db");
+const sequelize = require('../config/db')
 
 const createCharter = async (req, res) => {
   console.log("REQ BODY:", JSON.stringify(req.body, null, 2));
