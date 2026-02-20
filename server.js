@@ -15,7 +15,7 @@ const documentRoutes = require("./routes/document.routes")
 const departmentRoutes = require("./routes/department.routes")
 const teamRoutes = require("./routes/teams.routes")
 // Middlewares
-app.use(cors());
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(morgan("combined", {
