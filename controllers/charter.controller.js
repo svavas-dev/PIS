@@ -635,20 +635,20 @@ const getProjectCSFs = async (req, res) => {
     });
 
     if (!charter?.activeVersionId) {
-      return res.status(200).json({ data: [] }); // MUST be data
+      return res.status(200).json({ data: [] });
     }
 
     const csfs = await CSF.findAll({
       where: { charterVersionId: charter.activeVersionId },
-      attributes: ["id", "objective"],
+      attributes: ["id", "objective", "weight"], // <-- include weight
       raw: true,
     });
 
-    return res.status(200).json({ data: csfs }); // MUST be data
+    return res.status(200).json({ data: csfs });
 
   } catch (err) {
     console.error("❌ getProjectCSFs error:", err);
-    return res.status(500).json({ data: [] }); // NOT message
+    return res.status(500).json({ data: [] });
   }
 };
 
