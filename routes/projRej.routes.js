@@ -26,10 +26,10 @@ auth,
         getProjectById
 );
 router.get(
-    "/project/:projectId/role/:userId",
-    auth,
-     getUserRoleInProject
-); 
+  "/project/:projectId/role",
+  auth,
+  getUserRoleInProject
+);
 
 router.get(
     "/project/:projectId/members",

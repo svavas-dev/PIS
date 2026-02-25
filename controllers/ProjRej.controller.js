@@ -34,7 +34,7 @@ const createProjectRegistration = async (req, res) => {
         ProjectLeaderId: userId,
         Teamname,
         projectTitle,
-        Projectcategory: projectCategory, // ⚠️ DB expects capital P
+    projectCategory: projectCategory, // ⚠️ DB expects capital P
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -192,7 +192,7 @@ const getMyProjects = async (req, res) => {
 const getUserRoleInProject = async (req, res) => {
   try {
     const projectId = req.params.projectId; // ✅ UUID STRING
-    const userId = req.params.userId;       // ✅ UUID STRING
+    const userId = req.user.id;       // ✅ UUID STRING
 
     console.log("🔍 ROLE CHECK IN PIS");
     console.log("projectId:", projectId);
@@ -227,9 +227,9 @@ const getallprojectmembers = async (req, res) => {
     const projectId = req.params.projectId;
 
     const project = await ProjReg.findByPk(projectId);
-    if (!project || project.ProjectLeaderId !== req.user.id) {
-      return res.status(403).json({ message: "Forbidden: Not project leader" });
-    }
+    // if (!project || project.ProjectLeaderId !== req.user.id) {
+    //   return res.status(403).json({ message: "Forbidden: Not project leader" });
+    // }
 
     const members = await ProjectTeam.findAll({
       where: { projectId },
