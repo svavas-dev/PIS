@@ -40,7 +40,7 @@ const createProjectRegistration = async (req, res) => {
       },
       { transaction }
     );
-
+//new push
     if (!newProject || !newProject.id) {
       throw new Error("Project creation failed: ID not generated");
     }
