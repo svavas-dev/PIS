@@ -2,7 +2,48 @@ require("dotenv").config();
 
 const fs = require("fs");
 const csv = require("csv-parser");
-const { NicCode } = require("../models");
+const { Sequelize, DataTypes } = require("sequelize");
+
+const sequelize = new Sequelize("railway", "root", "hqyCNcLResARfXsLWTIGqYEJcXyhltDu", {
+  host: "centerbeam.proxy.rlwy.net",
+  port: 49982,
+  dialect: "mysql",
+  logging: false,
+});
+
+const NicCode = sequelize.define(
+  "NicCode",
+  {
+    code: {
+      type: DataTypes.STRING(5),
+      primaryKey: true,
+    },
+    section: {
+      type: DataTypes.STRING(1),
+      allowNull: false,
+    },
+    division: {
+      type: DataTypes.STRING(2),
+      allowNull: false,
+    },
+    group_code: {
+      type: DataTypes.STRING(3),
+      allowNull: false,
+    },
+    name: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    description: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+  },
+  {
+    tableName: "nic_codes",
+    timestamps: false,
+  }
+);
 
 const results = [];
 const BATCH_SIZE = 500;
@@ -20,13 +61,11 @@ async function insertBatches(data) {
 }
 
 fs.createReadStream("./data/nic_2008.csv")
-  .pipe(csv())   // comma-separated CSV with headers
+  .pipe(csv())
   .on("data", (row) => {
     try {
-
       const code = String(row["Sub Class"] || "").trim();
 
-      // only valid 5-digit NIC codes
       if (!/^\d{5}$/.test(code)) return;
 
       results.push({
@@ -37,7 +76,6 @@ fs.createReadStream("./data/nic_2008.csv")
         name: String(row["Description"] || "").trim(),
         description: String(row["Description"] || "").trim(),
       });
-
     } catch (err) {
       console.error("Row error:", err);
     }
@@ -51,11 +89,15 @@ fs.createReadStream("./data/nic_2008.csv")
         process.exit();
       }
 
+      await sequelize.authenticate();
+      console.log("✅ DB connected");
+
       await insertBatches(results);
 
       console.log("✅ NIC dataset inserted successfully");
-      process.exit();
 
+      await sequelize.close();
+      process.exit();
     } catch (err) {
       console.error("Insert failed:", err);
       process.exit(1);
