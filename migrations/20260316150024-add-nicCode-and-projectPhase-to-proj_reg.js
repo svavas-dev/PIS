@@ -2,27 +2,19 @@
 
 module.exports = {
   async up(queryInterface, Sequelize) {
-
-    await queryInterface.addConstraint('proj_reg', {
-      fields: ['nicCode'],
-      type: 'foreign key',
-      name: 'fk_proj_reg_nicCode',
-      references: {
-        table: 'nic_codes',
-        field: 'code'
-      },
-      onDelete: 'RESTRICT',
-      onUpdate: 'CASCADE'
+    await queryInterface.addColumn('proj_reg', 'nicCode', {
+      type: Sequelize.STRING(5),
+      allowNull: true
     });
 
+    await queryInterface.addColumn('proj_reg', 'projectPhase', {
+      type: Sequelize.STRING,
+      allowNull: true
+    });
   },
 
   async down(queryInterface, Sequelize) {
-
-    await queryInterface.removeConstraint(
-      'proj_reg',
-      'fk_proj_reg_nicCode'
-    );
-
+    await queryInterface.removeColumn('proj_reg', 'projectPhase');
+    await queryInterface.removeColumn('proj_reg', 'nicCode');
   }
 };
