@@ -4,16 +4,17 @@ const router = express.Router();
 const auth = require("../middleware/auth");
 const validateProjReg = require("../middleware/joivalidation");
 const { createProjectRegistration, getMyProjects, getProjectById,
-     getUserRoleInProject, getallprojectmembers, getProjectInfoCard }  = require("../controllers/ProjRej.controller");
+     getUserRoleInProject, getallprojectmembers, getProjectInfoCard, getNicCodes }  = require("../controllers/ProjRej.controller");
 const requirePermission =  require("../middleware/requirePermission");
 // Team leader submits project
 router.post(
     "/register",
     auth,    
    // ⬅ Check user permissions
-    validateProjReg,    // ⬅ Validate body fields
+      // ⬅ Validate body fields
     createProjectRegistration
 );
+router.get("/nic", getNicCodes);
 router.get(
     "/myprojects",
 auth,
