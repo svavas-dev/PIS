@@ -6,7 +6,7 @@ const CSF = require("./csfs");
 const document = require("./documents");
 const Department = require("./departments");
 const DepartmentMember = require("./departmentmember");
-
+const NicCode = require("./Nic_code");
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
@@ -116,7 +116,19 @@ ProjectTeam.belongsToMany(Department, {
   otherKey: "departmentId",
   as: "departments",
 });
+/* =====================================================
+   NIC INDUSTRY ↔ PROJECT
+===================================================== */
 
+NicCode.hasMany(ProjReg, {
+  foreignKey: "nicCode",
+  as: "projects",
+});
+
+ProjReg.belongsTo(NicCode, {
+  foreignKey: "nicCode",
+  as: "industry",
+});
 /* =====================================================
    EXPORT
 ===================================================== */
@@ -129,4 +141,5 @@ module.exports = {
   document,
   Department,
   DepartmentMember,
+  NicCode
 };

@@ -1,15 +1,22 @@
-const { ProjReg, ProjectTeam, ProjectVersion, CSF, ProjectCharter } =  require("../models");
-
+const { ProjReg, ProjectTeam, ProjectVersion, CSF, ProjectCharter, NicCode } =  require("../models");
 const createProjectRegistration = async (req, res) => {
   const transaction = await ProjReg.sequelize.transaction();
 
   try {
+
+    console.log("📥 RAW BODY:", req.body);
+    console.log("👤 AUTH USER:", req.user);
+
     /* ===============================
-       AUTH CONTEXT
+       AUTH CHECK
     ================================ */
+
     if (!req.user || !req.user.id) {
       console.error("❌ AUTH ERROR: req.user missing");
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({
+        step: "AUTH_CHECK",
+        message: "Unauthorized"
+      });
     }
 
     const userId = req.user.id;
@@ -17,39 +24,92 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        REQUEST PAYLOAD
     ================================ */
-    const { Teamname, projectTitle, projectCategory } = req.body;
 
-    console.log("📥 CREATE PROJECT PAYLOAD:", {
+    const {
       Teamname,
       projectTitle,
       projectCategory,
-      userId,
+      projectPhase
+    } = req.body;
+
+    console.log("📦 PARSED PAYLOAD:", {
+      Teamname,
+      projectTitle,
+      projectCategory,
+      projectPhase,
+      userId
     });
+
+    /* ===============================
+       BASIC VALIDATION
+    ================================ */
+
+    if (!Teamname || !projectTitle || !projectCategory || !projectPhase) {
+      console.error("❌ VALIDATION FAILED");
+
+      return res.status(400).json({
+        step: "PAYLOAD_VALIDATION",
+        message: "Missing required fields",
+        received: {
+          Teamname,
+          projectTitle,
+          projectCategory,
+          projectPhase
+        }
+      });
+    }
+
+    /* ===============================
+       NIC VALIDATION
+    ================================ */
+
+    console.log("🔎 Checking NIC:", projectCategory);
+
+    const nic = await NicCode.findOne({
+      where: { code: projectCategory }
+    });
+
+    console.log("🔎 NIC RESULT:", nic);
+
+    if (!nic) {
+      console.error("❌ NIC VALIDATION FAILED");
+
+      return res.status(400).json({
+        step: "NIC_VALIDATION",
+        message: "Invalid NIC code selected",
+        nicCode: projectCategory
+      });
+    }
 
     /* ===============================
        PROJECT CREATION
     ================================ */
+
+    console.log("🚀 Creating project...");
+
     const newProject = await ProjReg.create(
       {
         ProjectLeaderId: userId,
         Teamname,
         projectTitle,
-    projectCategory: projectCategory, // ⚠️ DB expects capital P
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        nicCode: projectCategory,
+        projectPhase,
       },
       { transaction }
     );
-//new push
+
+    console.log("📄 NEW PROJECT:", newProject);
+
     if (!newProject || !newProject.id) {
       throw new Error("Project creation failed: ID not generated");
     }
 
-    console.log("✅ PROJECT CREATED:", newProject.id);
-
     /* ===============================
-       TEAM LEAD ASSIGNMENT
+       TEAM ASSIGNMENT
     ================================ */
+
+    console.log("👥 Creating team record...");
+
     await ProjectTeam.create(
       {
         projectId: newProject.id,
@@ -59,43 +119,94 @@ const createProjectRegistration = async (req, res) => {
       { transaction }
     );
 
-    console.log("✅ TEAM_LEAD ASSIGNED:", userId);
+    console.log("✅ TEAM LEAD ASSIGNED");
+
+    /* ===============================
+       COMMIT
+    ================================ */
 
     await transaction.commit();
 
-    /* ===============================
-       SUCCESS RESPONSE
-    ================================ */
+    console.log("✅ TRANSACTION COMMITTED");
+
     return res.status(201).json({
       message: "Project registered successfully",
       data: {
         projectId: newProject.id,
-        role: "TEAM_LEAD",
-      },
+        role: "TEAM_LEAD"
+      }
     });
 
   } catch (err) {
+
     await transaction.rollback();
 
-    /* ===============================
-       ERROR LOGGING (CRITICAL)
-    ================================ */
     console.error("❌ CREATE PROJECT FAILED");
-    console.error("➡️ Error name:", err.name);
-    console.error("➡️ Error message:", err.message);
+    console.error("➡️ ERROR NAME:", err.name);
+    console.error("➡️ ERROR MESSAGE:", err.message);
+    console.error("➡️ FULL ERROR:", err);
 
     if (err.parent) {
-      console.error("➡️ DB error code:", err.parent.code);
-      console.error("➡️ DB error message:", err.parent.sqlMessage);
+      console.error("➡️ DB CODE:", err.parent.code);
+      console.error("➡️ DB MESSAGE:", err.parent.sqlMessage);
     }
 
     return res.status(500).json({
-      message: "Failed to create project",
-      error: err.message,
+      step: "SERVER_ERROR",
+      message: err.message,
+      errorName: err.name
     });
   }
 };
 const { Op } = require("sequelize");
+
+
+const getNicCodes = async (req, res) => {
+  try {
+    const { section, division } = req.query;
+
+    console.log("📥 NIC FETCH QUERY:", { section, division });
+
+    const whereClause = {};
+
+    if (section) {
+      whereClause.section = section;
+    }
+
+    if (division) {
+      whereClause.division = division;
+    }
+
+    const nicCodes = await NicCode.findAll({
+      where: whereClause,
+      attributes: [
+        "code",
+        "section",
+        "division",
+        "group_code",
+        "name",
+        "description",
+      ],
+      order: [["code", "ASC"]],
+    });
+
+    console.log(`✅ NIC FETCH SUCCESS: ${nicCodes.length} rows`);
+
+    return res.status(200).json({
+      count: nicCodes.length,
+      data: nicCodes,
+    });
+
+  } catch (err) {
+    console.error("❌ NIC FETCH ERROR");
+    console.error("➡️ Error:", err.message);
+
+    return res.status(500).json({
+      message: "Failed to fetch NIC codes",
+      error: err.message,
+    });
+  }
+};
 
 
 const getMyProjects = async (req, res) => {
@@ -117,7 +228,7 @@ const getMyProjects = async (req, res) => {
         {
           model: ProjectTeam,
           as: "teamMembers",
-          attributes: ["userId"],   // ✅ correct column name
+          attributes: ["userId"],
           required: false,
         },
       ],
@@ -125,7 +236,6 @@ const getMyProjects = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    // 🔥 Format for frontend
     const formattedProjects = projects.map((project) => {
       const p = project.toJSON();
 
@@ -133,19 +243,19 @@ const getMyProjects = async (req, res) => {
         id: p.id,
         projectTitle: p.projectTitle,
         Teamname: p.Teamname,
-        projectCategory: p.projectCategory ?? "Software", // fallback
-       memberCount: (p.teamMembers ? p.teamMembers.length : 0) + 1,
+        projectCategory: p.nicCode,     
+        projectPhase: p.projectPhase,   
+        memberCount: (p.teamMembers ? p.teamMembers.length : 0) + 1,
       };
     });
 
     return res.status(200).json({ data: formattedProjects });
-
   } catch (err) {
     console.error("GET MY PROJECTS FAILED:", err);
     return res.status(500).json({ message: "Failed to retrieve projects" });
   }
 };
- const getProjectById = async (req, res) => {
+const getProjectById = async (req, res) => {
   try {
     if (!req.user || !req.user.id) {
       return res.status(401).json({ message: "Unauthorized" });
@@ -154,13 +264,21 @@ const getMyProjects = async (req, res) => {
     const userId = req.user.id;
     const projectId = req.params.id;
 
-    // 1. Fetch project
-    const project = await ProjReg.findByPk(projectId);
+    const project = await ProjReg.findByPk(projectId, {
+      include: [
+        {
+          model: ProjectTeam,
+          as: "teamMembers",
+          attributes: ["userId", "role"],
+          required: false,
+        },
+      ],
+    });
+
     if (!project) {
       return res.status(404).json({ message: "Project not found" });
     }
 
-    // 2. Determine role
     let role = null;
 
     if (project.ProjectLeaderId === userId) {
@@ -175,14 +293,20 @@ const getMyProjects = async (req, res) => {
       }
     }
 
-    // 3. Access control
-  
-    // 4. Success response
     return res.status(200).json({
-      data: project,
+      data: {
+        id: project.id,
+        Teamname: project.Teamname,
+        projectTitle: project.projectTitle,
+        projectCategory: project.nicCode, 
+        projectPhase: project.projectPhase,
+        ProjectLeaderId: project.ProjectLeaderId,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+        teamMembers: project.teamMembers || [],
+      },
       role,
     });
-
   } catch (err) {
     console.error("GET PROJECT BY ID FAILED:", err);
     return res.status(500).json({ message: "Failed to retrieve project" });
@@ -353,4 +477,4 @@ const getProjectInfoCard = async (req, res) => {
 };
 
 module.exports = { createProjectRegistration, getMyProjects, getProjectById, 
-  getUserRoleInProject, getallprojectmembers, getProjectInfoCard };
+  getUserRoleInProject, getallprojectmembers, getProjectInfoCard, getNicCodes };

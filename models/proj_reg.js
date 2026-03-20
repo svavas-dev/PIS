@@ -1,36 +1,46 @@
-const sequelize = require('../config/db')
-
-const Datatypes = require('sequelize');
+const sequelize = require('../config/db');
+const DataTypes = require('sequelize');
 
 const ProjReg = sequelize.define('ProjReg', {
+
     id: {
-        type: Datatypes.UUID,
-        defaultValue: Datatypes.UUIDV4,
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
         primaryKey: true,
     },
-    ProjectLeaderId:{
-        type: Datatypes.STRING,
+
+    ProjectLeaderId: {
+        type: DataTypes.STRING,
         allowNull: false,
     },
-    Teamname:{
-        type: Datatypes.STRING,
+
+    Teamname: {
+        type: DataTypes.STRING,
         allowNull: false,
     },
+
     projectTitle: {
-        type: Datatypes.STRING,
+        type: DataTypes.STRING,
         allowNull: false,
     },
-    projectCategory: {
-        type: Datatypes.ENUM('Software', 'Hardware', 'IoT', 'Hardware+Iot', 'Software+Iot', 'Hardware+Software+Iot'),
-        allowNull: true,
+
+    nicCode: {
+        type: DataTypes.STRING(5),
+        allowNull: false,
+        references: {
+            model: 'nic_codes',   // reference table
+            key: 'code'
+        }
     },
+
+    projectPhase: {
+        type: DataTypes.STRING,
+        allowNull: false
+    }
 
 }, {
     tableName: 'proj_reg',
     timestamps: true,
 });
+
 module.exports = ProjReg;
-
-
-    
-
