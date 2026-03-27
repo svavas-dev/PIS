@@ -1,11 +1,14 @@
 const project_requests = require("../models/projectRequest");
 const ProjReg = require("../models/proj_reg");
-const projectTeam = require("../models/project_team");
-const  ProjectRequest  = require("../models/projectRequest");
+const { projectTeam, projectRole } = require("../models/project_team");
+const ProjectRequest = require("../models/projectRequest");
+ // 🔥 NEW
 
 const { Op } = require("sequelize");
 
-
+/* =========================================================
+   ================= SEARCH PROJECTS ========================
+========================================================= */
 
 const searchprojects = async (req, res) => {
   try {
@@ -18,35 +21,19 @@ const searchprojects = async (req, res) => {
 
     const projects = await ProjReg.findAll({
       where: {
-        // 🔴 Exclude projects where user is leader
-        ProjectLeaderId: {
-          [Op.ne]: userId,
-        },
-
-        // 🔍 Search condition
+        ProjectLeaderId: { [Op.ne]: userId },
         [Op.or]: [
-          {
-            projectTitle: {
-              [Op.like]: `%${q}%`,
-            },
-          },
-          {
-            Teamname: {
-              [Op.like]: `%${q}%`,
-            },
-          },
+          { projectTitle: { [Op.like]: `%${q}%` } },
+          { Teamname: { [Op.like]: `%${q}%` } },
         ],
       },
       include: [
         {
           model: projectTeam,
           as: "teamMembers",
-          required: false, // LEFT JOIN
+          required: false,
           where: {
-            // 🔴 Exclude projects where user is already a member
-            userId: {
-              [Op.ne]: userId,
-            },
+            userId: { [Op.ne]: userId },
           },
         },
       ],
@@ -59,18 +46,21 @@ const searchprojects = async (req, res) => {
   }
 };
 
+/* =========================================================
+   ================= APPLY TO ROLE ==========================
+========================================================= */
+
 const sendProjectRequest = async (req, res) => {
   try {
-    const { projectId, message } = req.body;
-
-    if (!projectId) {
-      return res.status(400).json({ message: "projectId is required" });
-    }
-
-    // 1️⃣ Get logged-in user (sender)
+    const { projectId, role, category, message } = req.body;
     const senderId = req.user.id;
 
-    // 2️⃣ Find project to get leader (receiver)
+    if (!projectId || !role || !category) {
+      return res.status(400).json({
+        message: "projectId, role and category are required",
+      });
+    }
+
     const project = await ProjReg.findByPk(projectId);
 
     if (!project) {
@@ -79,48 +69,94 @@ const sendProjectRequest = async (req, res) => {
 
     const receiverId = project.ProjectLeaderId;
 
-    // 3️⃣ Prevent self-request
     if (receiverId === senderId) {
-      return res.status(400).json({ message: "You cannot request your own project" });
+      return res.status(400).json({
+        message: "You cannot request your own project",
+      });
     }
 
-    // 4️⃣ Create request (ALL required fields)
+    /* 🔥 VALIDATE ROLE EXISTS (VACANCY SYSTEM) */
+    const roleExists = await ProjectRole.findOne({
+      where: {
+        projectId,
+        roleName: role,
+        category,
+        isOpen: true,
+      },
+    });
+
+    if (!roleExists) {
+      return res.status(400).json({
+        message: "This role is not available for application",
+      });
+    }
+
+    /* 🔥 PREVENT DUPLICATE REQUEST */
+    const existing = await ProjectRequest.findOne({
+      where: {
+        projectId,
+        senderId,
+        role,
+        status: "PENDING",
+      },
+    });
+
+    if (existing) {
+      return res.status(400).json({
+        message: "You already applied for this role",
+      });
+    }
+
     const request = await ProjectRequest.create({
       senderId,
       receiverId,
       projectId,
-      type: "JOIN", // ✅ REQUIRED
+      type: "JOIN",
+
+      // 🔥 NEW ROLE SYSTEM
+      role,
+      category,
+
       message: message || null,
       status: "PENDING",
     });
 
     return res.status(201).json({ request });
+
   } catch (error) {
     console.error("Error sending project request:", error);
     return res.status(500).json({ message: "Internal server error" });
   }
 };
 
+/* =========================================================
+   ================= GET RECEIVED REQUESTS ==================
+========================================================= */
 
 const getProjectRequests = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const requests = await project_requests.findAll({
-            where: { receiverId: userId, status: "PENDING" },
-        });
-        res.status(200).json({ requests });
-    } catch (error) {
-        console.error("Error fetching project requests:", error);
-        res.status(500).json({ message: "Internal server error" });
-    }
+  try {
+    const userId = req.user.id;
+
+    const requests = await project_requests.findAll({
+      where: { receiverId: userId, status: "PENDING" },
+      order: [["createdAt", "DESC"]],
+    });
+
+    return res.status(200).json({ requests });
+  } catch (error) {
+    console.error("Error fetching project requests:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
 };
+
+/* =========================================================
+   ================= RESPOND TO REQUEST =====================
+========================================================= */
 
 const respondToProjectRequest = async (req, res) => {
   try {
     const { requestId, action } = req.body;
     const userId = req.user.id;
-
-    console.log("RESPOND BODY:", req.body);
 
     if (!["ACCEPTED", "REJECTED"].includes(action)) {
       return res.status(400).json({ message: "Invalid action" });
@@ -138,32 +174,99 @@ const respondToProjectRequest = async (req, res) => {
       return res.status(400).json({ message: "Already processed" });
     }
 
-    // ⭐ ONLY when ACCEPTED
+    /* =====================================================
+       ACCEPT LOGIC (TYPE-AWARE 🔥)
+    ===================================================== */
+
     if (action === "ACCEPTED") {
+
+      let userToAdd;
+
+      /* ===============================
+         CASE 1: JOIN REQUEST
+         sender → joins project
+      ================================ */
+      if (request.type === "JOIN") {
+        userToAdd = request.senderId;
+      }
+
+      /* ===============================
+         CASE 2: INVITE
+         receiver → joins project
+      ================================ */
+      else if (request.type === "INVITE") {
+        userToAdd = request.receiverId;
+      }
+
+      /* ===============================
+         SAFETY CHECK
+      ================================ */
       const existingMember = await projectTeam.findOne({
         where: {
           projectId: request.projectId,
-          userId: request.senderId,   // ✅ CORRECT USER
+          userId: userToAdd,
         },
       });
 
       if (!existingMember) {
+
+        /* ===============================
+           ROLE CAPACITY CHECK (optional 🔥)
+        ================================ */
+        const roleData = await ProjectRole.findOne({
+          where: {
+            projectId: request.projectId,
+            roleName: request.role,
+          },
+        });
+
+        if (roleData?.maxCount && roleData.currentCount >= roleData.maxCount) {
+          return res.status(400).json({
+            message: "Role capacity reached",
+          });
+        }
+
+        /* ===============================
+           ADD TO TEAM
+        ================================ */
         await projectTeam.create({
           projectId: request.projectId,
-          userId: request.senderId,   // ✅ PERSON WHO JOINED
-          role: "TEAM_MEMBER",
+          userId: userToAdd,
+
+          projectRole: "MEMBER",
+          role: request.role,
+          category: request.category,
         });
-        console.log("✅ Applicant added to project_team");
-      } else {
-        console.log("⚠️ Already a team member");
+
+        /* ===============================
+           UPDATE ROLE
+        ================================ */
+        if (roleData) {
+          roleData.currentCount += 1;
+
+          if (roleData.maxCount && roleData.currentCount >= roleData.maxCount) {
+            roleData.isOpen = false;
+          }
+
+          await roleData.save();
+        }
+
+        console.log(
+          `✅ ${request.type} accepted → user added with role:`,
+          request.role
+        );
       }
     }
+
+    /* =====================================================
+       FINALIZE REQUEST
+    ===================================================== */
 
     request.status = action;
     await request.save();
 
     return res.status(200).json({
-      message: `Request ${action.toLowerCase()} successfully`,
+      message: `${request.type} request ${action.toLowerCase()} successfully`,
     });
 
   } catch (error) {
@@ -171,6 +274,10 @@ const respondToProjectRequest = async (req, res) => {
     return res.status(500).json({ message: "Internal server error" });
   }
 };
+
+/* =========================================================
+   ================= VIEW ALL REQUESTS ======================
+========================================================= */
 
 const viewProjectRequests = async (req, res) => {
   try {
@@ -180,6 +287,7 @@ const viewProjectRequests = async (req, res) => {
       where: { receiverId: userId },
       order: [["createdAt", "DESC"]],
     });
+
     return res.status(200).json({ requests });
   } catch (error) {
     console.error("Error fetching project requests:", error);
@@ -192,6 +300,5 @@ module.exports = {
   sendProjectRequest,
   getProjectRequests,
   respondToProjectRequest,
-  viewProjectRequests
+  viewProjectRequests,
 };
-

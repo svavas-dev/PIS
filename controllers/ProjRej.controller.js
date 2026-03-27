@@ -3,7 +3,6 @@ const createProjectRegistration = async (req, res) => {
   const transaction = await ProjReg.sequelize.transaction();
 
   try {
-
     console.log("📥 RAW BODY:", req.body);
     console.log("👤 AUTH USER:", req.user);
 
@@ -12,7 +11,6 @@ const createProjectRegistration = async (req, res) => {
     ================================ */
 
     if (!req.user || !req.user.id) {
-      console.error("❌ AUTH ERROR: req.user missing");
       return res.status(401).json({
         step: "AUTH_CHECK",
         message: "Unauthorized"
@@ -32,30 +30,14 @@ const createProjectRegistration = async (req, res) => {
       projectPhase
     } = req.body;
 
-    console.log("📦 PARSED PAYLOAD:", {
-      Teamname,
-      projectTitle,
-      projectCategory,
-      projectPhase,
-      userId
-    });
-
     /* ===============================
-       BASIC VALIDATION
+       VALIDATION
     ================================ */
 
     if (!Teamname || !projectTitle || !projectCategory || !projectPhase) {
-      console.error("❌ VALIDATION FAILED");
-
       return res.status(400).json({
         step: "PAYLOAD_VALIDATION",
-        message: "Missing required fields",
-        received: {
-          Teamname,
-          projectTitle,
-          projectCategory,
-          projectPhase
-        }
+        message: "Missing required fields"
       });
     }
 
@@ -63,29 +45,20 @@ const createProjectRegistration = async (req, res) => {
        NIC VALIDATION
     ================================ */
 
-    console.log("🔎 Checking NIC:", projectCategory);
-
     const nic = await NicCode.findOne({
       where: { code: projectCategory }
     });
 
-    console.log("🔎 NIC RESULT:", nic);
-
     if (!nic) {
-      console.error("❌ NIC VALIDATION FAILED");
-
       return res.status(400).json({
         step: "NIC_VALIDATION",
-        message: "Invalid NIC code selected",
-        nicCode: projectCategory
+        message: "Invalid NIC code selected"
       });
     }
 
     /* ===============================
        PROJECT CREATION
     ================================ */
-
-    console.log("🚀 Creating project...");
 
     const newProject = await ProjReg.create(
       {
@@ -98,28 +71,26 @@ const createProjectRegistration = async (req, res) => {
       { transaction }
     );
 
-    console.log("📄 NEW PROJECT:", newProject);
-
-    if (!newProject || !newProject.id) {
-      throw new Error("Project creation failed: ID not generated");
+    if (!newProject?.id) {
+      throw new Error("Project creation failed");
     }
 
     /* ===============================
-       TEAM ASSIGNMENT
+       TEAM ASSIGNMENT (UPDATED 🔥)
     ================================ */
-
-    console.log("👥 Creating team record...");
 
     await ProjectTeam.create(
       {
         projectId: newProject.id,
-        userId,
-        role: "TEAM_LEAD",
+        userId: userId,
+
+        // 🔹 NEW FIELDS
+        projectRole: "LEADER",       // authority
+        role: "Project Owner",       // functional role
+        category: "TEAM",            // grouping
       },
       { transaction }
     );
-
-    console.log("✅ TEAM LEAD ASSIGNED");
 
     /* ===============================
        COMMIT
@@ -127,13 +98,12 @@ const createProjectRegistration = async (req, res) => {
 
     await transaction.commit();
 
-    console.log("✅ TRANSACTION COMMITTED");
-
     return res.status(201).json({
       message: "Project registered successfully",
       data: {
         projectId: newProject.id,
-        role: "TEAM_LEAD"
+        projectRole: "LEADER",
+        role: "Project Owner"
       }
     });
 
@@ -141,20 +111,11 @@ const createProjectRegistration = async (req, res) => {
 
     await transaction.rollback();
 
-    console.error("❌ CREATE PROJECT FAILED");
-    console.error("➡️ ERROR NAME:", err.name);
-    console.error("➡️ ERROR MESSAGE:", err.message);
-    console.error("➡️ FULL ERROR:", err);
-
-    if (err.parent) {
-      console.error("➡️ DB CODE:", err.parent.code);
-      console.error("➡️ DB MESSAGE:", err.parent.sqlMessage);
-    }
+    console.error("❌ CREATE PROJECT FAILED:", err);
 
     return res.status(500).json({
       step: "SERVER_ERROR",
-      message: err.message,
-      errorName: err.name
+      message: err.message
     });
   }
 };
@@ -269,7 +230,7 @@ const getProjectById = async (req, res) => {
         {
           model: ProjectTeam,
           as: "teamMembers",
-          attributes: ["userId", "role"],
+          attributes: ["userId", "projectRole", "role", "category"], // 🔥 updated
           required: false,
         },
       ],
@@ -279,89 +240,137 @@ const getProjectById = async (req, res) => {
       return res.status(404).json({ message: "Project not found" });
     }
 
-    let role = null;
+    /* ===============================
+       GET USER ROLE (NEW LOGIC 🔥)
+    ================================ */
 
-    if (project.ProjectLeaderId === userId) {
-      role = "LEADER";
-    } else {
-      const isMember = await ProjectTeam.findOne({
-        where: { projectId, userId },
-      });
+    const membership = project.teamMembers.find(
+      (member) => member.userId === userId
+    );
 
-      if (isMember) {
-        role = "MEMBER";
-      }
-    }
+    const roleData = membership
+      ? {
+          projectRole: membership.projectRole,
+          role: membership.role,
+          category: membership.category,
+        }
+      : null;
+
+    /* ===============================
+       RESPONSE
+    ================================ */
 
     return res.status(200).json({
       data: {
         id: project.id,
         Teamname: project.Teamname,
         projectTitle: project.projectTitle,
-        projectCategory: project.nicCode, 
+        projectCategory: project.nicCode,
         projectPhase: project.projectPhase,
         ProjectLeaderId: project.ProjectLeaderId,
         createdAt: project.createdAt,
         updatedAt: project.updatedAt,
         teamMembers: project.teamMembers || [],
       },
-      role,
+      role: roleData, // 🔥 full role object
     });
+
   } catch (err) {
     console.error("GET PROJECT BY ID FAILED:", err);
-    return res.status(500).json({ message: "Failed to retrieve project" });
+    return res.status(500).json({
+      message: "Failed to retrieve project"
+    });
   }
 };
 
 const getUserRoleInProject = async (req, res) => {
   try {
-    const projectId = req.params.projectId; // ✅ UUID STRING
-    const userId = req.user.id;       // ✅ UUID STRING
-
-    console.log("🔍 ROLE CHECK IN PIS");
-    console.log("projectId:", projectId);
-    console.log("userId:", userId);
+    const projectId = req.params.projectId;
+    const userId = req.user.id;
 
     if (!projectId || !userId) {
-      return res.status(400).json({ message: "projectId & userId required" });
+      return res.status(400).json({
+        message: "projectId & userId required"
+      });
     }
 
     const roleRecord = await ProjectTeam.findOne({
       where: { projectId, userId },
-      attributes: ["role"],
+      attributes: ["projectRole", "role", "category"],
     });
 
     if (!roleRecord) {
-      return res.status(404).json({ role: null });
+      return res.status(404).json({
+        projectRole: null,
+        role: null,
+        category: null
+      });
     }
 
-    return res.status(200).json({ role: roleRecord.role });
+    return res.status(200).json({
+      projectRole: roleRecord.projectRole, // 🔥 authority
+      role: roleRecord.role,               // 🔥 functional role
+      category: roleRecord.category        // 🔥 grouping
+    });
 
   } catch (err) {
     console.error("GET USER ROLE FAILED:", err);
-    return res.status(500).json({ message: "Role fetch failed" });
+    return res.status(500).json({
+      message: "Role fetch failed"
+    });
   }
 };
 
 const axios = require("axios");
 
 const getallprojectmembers = async (req, res) => {
- 
   try {
     const projectId = req.params.projectId;
+    const userId = req.user?.id;
+
+    /* ===============================
+       AUTH CHECK
+    ================================ */
+
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    /* ===============================
+       PROJECT VALIDATION
+    ================================ */
 
     const project = await ProjReg.findByPk(projectId);
-    // if (!project || project.ProjectLeaderId !== req.user.id) {
-    //   return res.status(403).json({ message: "Forbidden: Not project leader" });
-    // }
+
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+
+    /* ===============================
+       ACCESS CONTROL (IMPORTANT 🔥)
+    ================================ */
+
+    const isMember = await ProjectTeam.findOne({
+      where: { projectId, userId }
+    });
+
+    if (!isMember) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    /* ===============================
+       FETCH MEMBERS (UPDATED 🔥)
+    ================================ */
 
     const members = await ProjectTeam.findAll({
       where: { projectId },
-      attributes: ["userId", "role"],
+      attributes: ["userId", "projectRole", "role", "category"],
       raw: true,
     });
- console.log("PROJECT ID:", projectId);
-console.log("DB MEMBERS:", members);
+
+    /* ===============================
+       ENRICH WITH IAM DATA
+    ================================ */
 
     const enriched = await Promise.all(
       members.map(async (m) => {
@@ -372,7 +381,6 @@ console.log("DB MEMBERS:", members);
           );
 
           const profile = iamRes.data.user || iamRes.data.data || iamRes.data;
-console.log("IAM FULL RESPONSE:", iamRes.data);
 
           const fullName =
             profile?.Firstname && profile?.lastname
@@ -381,17 +389,22 @@ console.log("IAM FULL RESPONSE:", iamRes.data);
 
           return {
             id: m.userId,
+
+            // 🔥 NEW STRUCTURE
+            projectRole: m.projectRole,
             role: m.role,
+            category: m.category,
+
             name: fullName,
-          email: profile?.username || "",
-   // 🔥 now works
+            email: profile?.username || "",
           };
-          
+
         } catch (err) {
-          console.log("⚠️ IAM lookup failed for:", m.userId);
           return {
             id: m.userId,
+            projectRole: m.projectRole,
             role: m.role,
+            category: m.category,
             name: `User-${m.userId.substring(0, 4)}`,
             email: "",
           };
@@ -403,9 +416,10 @@ console.log("IAM FULL RESPONSE:", iamRes.data);
 
   } catch (err) {
     console.error("🔥 GET MEMBERS ERROR:", err);
-    return res.status(500).json({ message: "Failed to retrieve members" });
+    return res.status(500).json({
+      message: "Failed to retrieve members"
+    });
   }
-  
 };
 
 const { fn, col } = require("sequelize");
