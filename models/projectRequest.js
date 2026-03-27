@@ -14,7 +14,7 @@ const ProjectRequest = sequelize.define(
       type: DataTypes.UUID,
       allowNull: false,
       references: {
-        model: "proj_reg",      // ProjReg table name
+        model: "proj_reg",
         key: "id",
       },
       onDelete: "CASCADE",
@@ -23,19 +23,58 @@ const ProjectRequest = sequelize.define(
     senderId: {
       type: DataTypes.UUID,
       allowNull: false,
-
-    
     },
 
     receiverId: {
       type: DataTypes.UUID,
-      allowNull: false,
-     
+      allowNull: true, // nullable for external users
     },
 
+    // 🔹 email for external invites
+    email: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      validate: {
+        isEmail: true,
+      },
+    },
+
+    // 🔹 request type
     type: {
       type: DataTypes.ENUM("JOIN", "INVITE"),
       allowNull: false,
+    },
+
+    // 🔹 ROLE (dynamic, not enum)
+    role: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      // examples: "Frontend Developer", "AI Mentor"
+    },
+
+    // 🔹 category (broad grouping, still flexible)
+    category: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      // examples: "TEAM", "MENTOR", "ADVISOR", "FREELANCER"
+      // future-safe → can add anything
+    },
+
+    // 🔹 internal vs external
+    isExternal: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
+
+    // 🔹 magic link support
+    magicToken: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+
+    expiresAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
     },
 
     status: {
@@ -52,6 +91,16 @@ const ProjectRequest = sequelize.define(
   {
     tableName: "project_requests",
     timestamps: true,
+
+    indexes: [
+      {
+        unique: false,
+        fields: ["projectId", "receiverId", "status"],
+      },
+      {
+        fields: ["magicToken"],
+      },
+    ],
   }
 );
 
