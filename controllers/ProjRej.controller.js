@@ -86,7 +86,7 @@ const createProjectRegistration = async (req, res) => {
 
         // 🔹 NEW FIELDS
         projectRole: "LEADER",       // authority
-        role: "Project Owner",       // functional role
+        role: "Owner",       // functional role
         category: "TEAM",            // grouping
       },
       { transaction }
@@ -103,7 +103,7 @@ const createProjectRegistration = async (req, res) => {
       data: {
         projectId: newProject.id,
         projectRole: "LEADER",
-        role: "Project Owner"
+        role: "Owner"
       }
     });
 
