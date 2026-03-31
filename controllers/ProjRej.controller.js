@@ -9,7 +9,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        AUTH CHECK
     ================================ */
-
     if (!req.user || !req.user.id) {
       return res.status(401).json({
         step: "AUTH_CHECK",
@@ -22,7 +21,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        REQUEST PAYLOAD
     ================================ */
-
     const {
       Teamname,
       projectTitle,
@@ -33,7 +31,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        VALIDATION
     ================================ */
-
     if (!Teamname || !projectTitle || !projectCategory || !projectPhase) {
       return res.status(400).json({
         step: "PAYLOAD_VALIDATION",
@@ -44,7 +41,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        NIC VALIDATION
     ================================ */
-
     const nic = await NicCode.findOne({
       where: { code: projectCategory }
     });
@@ -59,7 +55,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        PROJECT CREATION
     ================================ */
-
     const newProject = await ProjReg.create(
       {
         ProjectLeaderId: userId,
@@ -76,18 +71,29 @@ const createProjectRegistration = async (req, res) => {
     }
 
     /* ===============================
-       TEAM ASSIGNMENT (UPDATED 🔥)
+       TEAM ASSIGNMENT (ONLY AUTHORITY)
     ================================ */
-
     await ProjectTeam.create(
       {
         projectId: newProject.id,
         userId: userId,
+        projectRole: "LEADER",   // ✅ authority only
+        category: "TEAM"
+      },
+      { transaction }
+    );
 
-        // 🔹 NEW FIELDS
-        projectRole: "LEADER",       // authority
-        role: "Owner",       // functional role
-        category: "TEAM",            // grouping
+    /* ===============================
+       ROLE CREATION (FUNCTIONAL ROLE)
+    ================================ */
+    await ProjectRole.create(
+      {
+        projectId: newProject.id,
+        roleName: "Owner",       // ✅ goes here
+        category: "TEAM",
+        isOpen: false,
+        maxCount: 1,
+        currentCount: 1
       },
       { transaction }
     );
@@ -95,7 +101,6 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        COMMIT
     ================================ */
-
     await transaction.commit();
 
     return res.status(201).json({
@@ -108,7 +113,6 @@ const createProjectRegistration = async (req, res) => {
     });
 
   } catch (err) {
-
     await transaction.rollback();
 
     console.error("❌ CREATE PROJECT FAILED:", err);
