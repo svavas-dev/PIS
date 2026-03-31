@@ -71,29 +71,15 @@ const createProjectRegistration = async (req, res) => {
     }
 
     /* ===============================
-       TEAM ASSIGNMENT (ONLY AUTHORITY)
+       TEAM ENTRY (LEADER + OWNER)
     ================================ */
     await ProjectTeam.create(
       {
         projectId: newProject.id,
         userId: userId,
-        projectRole: "LEADER",   // ✅ authority only
+        projectRole: "LEADER",   // authority
+        role: "Owner",           // functional role
         category: "TEAM"
-      },
-      { transaction }
-    );
-
-    /* ===============================
-       ROLE CREATION (FUNCTIONAL ROLE)
-    ================================ */
-    await ProjectRole.create(
-      {
-        projectId: newProject.id,
-        roleName: "Owner",       // ✅ goes here
-        category: "TEAM",
-        isOpen: false,
-        maxCount: 1,
-        currentCount: 1
       },
       { transaction }
     );
