@@ -48,14 +48,14 @@ const ProjectRequest = sequelize.define(
     // 🔹 ROLE (dynamic, not enum)
     role: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
       // examples: "Frontend Developer", "AI Mentor"
     },
 
     // 🔹 category (broad grouping, still flexible)
     category: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
       // examples: "TEAM", "MENTOR", "ADVISOR", "FREELANCER"
       // future-safe → can add anything
     },
