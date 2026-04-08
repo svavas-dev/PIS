@@ -1,8 +1,8 @@
 const project_requests = require("../models/projectRequest");
-const ProjReg = require("../models/proj_reg");
-const { projectTeam, projectRole } = require("../models/project_team");
+const { ProjReg, ProjectTeam } = require("../models");
+
 const ProjectRequest = require("../models/projectRequest");
- // 🔥 NEW
+ 
 
 const { Op } = require("sequelize");
 
@@ -29,7 +29,7 @@ const searchprojects = async (req, res) => {
       },
       include: [
         {
-          model: projectTeam,
+          model: ProjectTeam,
           as: "teamMembers",
           required: false,
           where: {
@@ -178,7 +178,7 @@ const respondToProjectRequest = async (req, res) => {
         userToAdd = request.receiverId;
       }
 
-      const existingMember = await projectTeam.findOne({
+      const existingMember = await ProjectTeam.findOne({
         where: {
           projectId: request.projectId,
           userId: userToAdd,
@@ -201,7 +201,7 @@ const respondToProjectRequest = async (req, res) => {
           });
         }
 
-        await projectTeam.create({
+        await ProjectTeam.create({
           projectId: request.projectId,
           userId: userToAdd,
 
