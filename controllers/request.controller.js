@@ -163,21 +163,20 @@ const respondToProjectRequest = async (req, res) => {
 
     if (action === "ACCEPTED") {
 
-      /* 🔥 ENFORCE ROLE ASSIGNMENT */
+      // 🔥 Enforce role assignment
       if (!role || !category) {
         return res.status(400).json({
           message: "Role and category are required to accept request",
         });
       }
 
-      let userToAdd;
+      // 🔥 Decide which user to add
+      const userToAdd =
+        request.type === "JOIN"
+          ? request.senderId
+          : request.receiverId;
 
-      if (request.type === "JOIN") {
-        userToAdd = request.senderId;
-      } else if (request.type === "INVITE") {
-        userToAdd = request.receiverId;
-      }
-
+      // 🔥 Prevent duplicate members
       const existingMember = await ProjectTeam.findOne({
         where: {
           projectId: request.projectId,
@@ -185,45 +184,41 @@ const respondToProjectRequest = async (req, res) => {
         },
       });
 
-      if (!existingMember) {
-
-        /* 🔥 OPTIONAL: VALIDATE ROLE EXISTS */
-        const roleData = await ProjectRole.findOne({
-          where: {
-            projectId: request.projectId,
-            roleName: role,
-          },
+      if (existingMember) {
+        return res.status(400).json({
+          message: "User is already part of the team",
         });
-
-        if (roleData?.maxCount && roleData.currentCount >= roleData.maxCount) {
-          return res.status(400).json({
-            message: "Role capacity reached",
-          });
-        }
-
-        await ProjectTeam.create({
-          projectId: request.projectId,
-          userId: userToAdd,
-
-          projectRole: "MEMBER",
-          role: role,             // 🔥 FROM REQUEST BODY
-          category: category,     // 🔥 FROM REQUEST BODY
-        });
-
-        if (roleData) {
-          roleData.currentCount += 1;
-
-          if (roleData.maxCount && roleData.currentCount >= roleData.maxCount) {
-            roleData.isOpen = false;
-          }
-
-          await roleData.save();
-        }
-
-        console.log("✅ User added with assigned role:", role);
       }
+
+      // 🔥 OPTIONAL: simple role capacity check (no separate table)
+      const MAX_PER_ROLE = 3; // you can change or remove
+
+      const existingCount = await ProjectTeam.count({
+        where: {
+          projectId: request.projectId,
+          role: role,
+        },
+      });
+
+      if (existingCount >= MAX_PER_ROLE) {
+        return res.status(400).json({
+          message: "Role capacity reached",
+        });
+      }
+
+      // 🔥 Add to team
+      await ProjectTeam.create({
+        projectId: request.projectId,
+        userId: userToAdd,
+        projectRole: "MEMBER",
+        role,
+        category,
+      });
+
+      console.log("✅ User added with role:", role);
     }
 
+    // 🔥 Update request status
     request.status = action;
     await request.save();
 
