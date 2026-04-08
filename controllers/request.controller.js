@@ -52,12 +52,12 @@ const searchprojects = async (req, res) => {
 
 const sendProjectRequest = async (req, res) => {
   try {
-    const { projectId, role, category, message } = req.body;
+    const { projectId, message } = req.body;
     const senderId = req.user.id;
 
-    if (!projectId || !role || !category) {
+    if (!projectId) {
       return res.status(400).json({
-        message: "projectId, role and category are required",
+        message: "projectId is required",
       });
     }
 
@@ -75,35 +75,18 @@ const sendProjectRequest = async (req, res) => {
       });
     }
 
-    /* 🔥 VALIDATE ROLE EXISTS (VACANCY SYSTEM) */
-    const roleExists = await ProjectRole.findOne({
-      where: {
-        projectId,
-        roleName: role,
-        category,
-        isOpen: true,
-      },
-    });
-
-    if (!roleExists) {
-      return res.status(400).json({
-        message: "This role is not available for application",
-      });
-    }
-
     /* 🔥 PREVENT DUPLICATE REQUEST */
     const existing = await ProjectRequest.findOne({
       where: {
         projectId,
         senderId,
-        role,
         status: "PENDING",
       },
     });
 
     if (existing) {
       return res.status(400).json({
-        message: "You already applied for this role",
+        message: "You already have a pending request",
       });
     }
 
@@ -113,9 +96,9 @@ const sendProjectRequest = async (req, res) => {
       projectId,
       type: "JOIN",
 
-      // 🔥 NEW ROLE SYSTEM
-      role,
-      category,
+      // 🔥 NO ROLE HERE
+      role: null,
+      category: null,
 
       message: message || null,
       status: "PENDING",
@@ -155,7 +138,7 @@ const getProjectRequests = async (req, res) => {
 
 const respondToProjectRequest = async (req, res) => {
   try {
-    const { requestId, action } = req.body;
+    const { requestId, action, role, category } = req.body;
     const userId = req.user.id;
 
     if (!["ACCEPTED", "REJECTED"].includes(action)) {
@@ -175,32 +158,26 @@ const respondToProjectRequest = async (req, res) => {
     }
 
     /* =====================================================
-       ACCEPT LOGIC (TYPE-AWARE 🔥)
+       ACCEPT LOGIC
     ===================================================== */
 
     if (action === "ACCEPTED") {
 
-      let userToAdd;
-
-      /* ===============================
-         CASE 1: JOIN REQUEST
-         sender → joins project
-      ================================ */
-      if (request.type === "JOIN") {
-        userToAdd = request.senderId;
+      /* 🔥 ENFORCE ROLE ASSIGNMENT */
+      if (!role || !category) {
+        return res.status(400).json({
+          message: "Role and category are required to accept request",
+        });
       }
 
-      /* ===============================
-         CASE 2: INVITE
-         receiver → joins project
-      ================================ */
-      else if (request.type === "INVITE") {
+      let userToAdd;
+
+      if (request.type === "JOIN") {
+        userToAdd = request.senderId;
+      } else if (request.type === "INVITE") {
         userToAdd = request.receiverId;
       }
 
-      /* ===============================
-         SAFETY CHECK
-      ================================ */
       const existingMember = await projectTeam.findOne({
         where: {
           projectId: request.projectId,
@@ -210,13 +187,11 @@ const respondToProjectRequest = async (req, res) => {
 
       if (!existingMember) {
 
-        /* ===============================
-           ROLE CAPACITY CHECK (optional 🔥)
-        ================================ */
+        /* 🔥 OPTIONAL: VALIDATE ROLE EXISTS */
         const roleData = await ProjectRole.findOne({
           where: {
             projectId: request.projectId,
-            roleName: request.role,
+            roleName: role,
           },
         });
 
@@ -226,21 +201,15 @@ const respondToProjectRequest = async (req, res) => {
           });
         }
 
-        /* ===============================
-           ADD TO TEAM
-        ================================ */
         await projectTeam.create({
           projectId: request.projectId,
           userId: userToAdd,
 
           projectRole: "MEMBER",
-          role: request.role,
-          category: request.category,
+          role: role,             // 🔥 FROM REQUEST BODY
+          category: category,     // 🔥 FROM REQUEST BODY
         });
 
-        /* ===============================
-           UPDATE ROLE
-        ================================ */
         if (roleData) {
           roleData.currentCount += 1;
 
@@ -251,16 +220,9 @@ const respondToProjectRequest = async (req, res) => {
           await roleData.save();
         }
 
-        console.log(
-          `✅ ${request.type} accepted → user added with role:`,
-          request.role
-        );
+        console.log("✅ User added with assigned role:", role);
       }
     }
-
-    /* =====================================================
-       FINALIZE REQUEST
-    ===================================================== */
 
     request.status = action;
     await request.save();
