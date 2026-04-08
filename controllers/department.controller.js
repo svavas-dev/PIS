@@ -27,10 +27,10 @@ const createDepartment = async (req, res) => {
       return res.status(404).json({ message: "Project not found" });
     }
 
-    /* AUTHORIZATION (TEAM_LEAD CHECK FROM DB) */
+    /* AUTHORIZATION (LEADER CHECK FROM DB) */
     if (project.ProjectLeaderId !== userId) {
       return res.status(403).json({
-        message: "Only TEAM_LEAD can create departments",
+        message: "Only LEADER can create departments",
       });
     }
 

@@ -1,7 +1,7 @@
 const permissions = {...require("./permissions")};
 
 const roles = {
-    TEAM_LEAD: [
+    LEADER: [
         permissions.PROJECT_REGISTER,
         permissions.UPDATE_PROJECT,
         permissions.DELETE_PROJECT,
