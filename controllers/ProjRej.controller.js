@@ -480,5 +480,44 @@ const getProjectInfoCard = async (req, res) => {
   }
 };
 
+const getProjectMeta = async (req, res) => {
+  try {
+    const projectId = req.params.projectId;
+
+    const project = await ProjReg.findByPk(projectId, {
+      attributes: ["id", "projectTitle"],
+      include: [
+        {
+          model: NicCode,
+          as: "industry", // 🔥 matches your association
+          attributes: ["code", "description"],
+        },
+      ],
+    });
+
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+
+    return res.status(200).json({
+      data: {
+        projectId: project.id,
+        projectName: project.projectTitle,
+
+        // 🔥 THIS is the correct mapping
+        industry:
+          project.industry?.description || project.nicCode || null,
+      },
+    });
+
+  } catch (err) {
+    console.error("❌ GET PROJECT META FAILED:", err);
+    return res.status(500).json({
+      message: "Failed to fetch project metadata",
+    });
+  }
+};
+
 module.exports = { createProjectRegistration, getMyProjects, getProjectById, 
-  getUserRoleInProject, getallprojectmembers, getProjectInfoCard, getNicCodes };
+  getUserRoleInProject, getallprojectmembers, getProjectInfoCard, getNicCodes,
+getProjectMeta };
