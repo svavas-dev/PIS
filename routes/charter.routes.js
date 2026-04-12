@@ -3,18 +3,20 @@ const router = express.Router();
 
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion, getProjectCSFs }  = require("../controllers/charter.controller");
+const { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion, getProjectCSFs, getProjectRoles }  = require("../controllers/charter.controller");
 
 // Create project charter
 router.post(
     "/project/:projectId/charter",
     auth,
- 
   createCharter ,
-
 );
 
-
+router.get(
+    "/project/:projectId/roles",
+    auth,
+  getProjectRoles
+);
 
 router.get(
   "/project/:projectId/charter/active",
