@@ -26,6 +26,17 @@ const getProjectTeamMembers = async (req, res) => {
     }
 
     /* ===============================
+       VALIDATE IAM BASE URL (CRITICAL)
+    =============================== */
+    const baseURL = (process.env.IAM_BASE_URL || "").trim();
+
+    console.log("🔍 IAM BASE URL (runtime):", JSON.stringify(baseURL));
+
+    if (!baseURL || !baseURL.startsWith("http")) {
+      console.error("❌ INVALID IAM BASE URL:", baseURL);
+    }
+
+    /* ===============================
        ENRICH DATA
     =============================== */
     const enrichedMembers = await Promise.all(
@@ -41,26 +52,23 @@ const getProjectTeamMembers = async (req, res) => {
            IAM PROFILE FETCH (SAFE)
         =============================== */
         try {
-          if (!req.headers.authorization) {
-            console.warn("⚠️ Missing auth header for IAM call");
+          if (!baseURL) {
+            throw new Error("IAM_BASE_URL missing");
           }
 
-          const profileRes = await axios.get(
-            `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${member.userId}`,
-            {
-              headers: {
-                Authorization: req.headers.authorization || "",
-              },
-              timeout: 5000, // avoid hanging
-            }
-          );
+          const url = `${baseURL}/api/teamsprofile/profile/${member.userId}`;
 
-          console.log("✅ IAM RAW:", profileRes.data);
+          console.log("🌐 IAM URL:", url);
 
-          // Handle different response shapes
+          const profileRes = await axios.get(url, {
+            headers: {
+              Authorization: req.headers.authorization || "",
+            },
+            timeout: 5000,
+          });
+
           const p = profileRes.data?.data || profileRes.data || {};
 
-          // Handle different naming conventions
           const firstName =
             p.firstName || p.Firstname || p.firstname || "";
           const lastName =
@@ -76,6 +84,7 @@ const getProjectTeamMembers = async (req, res) => {
         } catch (err) {
           console.error("❌ IAM FETCH FAILED:", {
             userId: member.userId,
+            url: `${baseURL}/api/...`,
             status: err.response?.status,
             data: err.response?.data,
             message: err.message,
@@ -104,7 +113,7 @@ const getProjectTeamMembers = async (req, res) => {
         }
 
         /* ===============================
-           FINAL RESPONSE OBJECT
+           FINAL RESPONSE
         =============================== */
         return {
           userId: member.userId,
@@ -112,10 +121,8 @@ const getProjectTeamMembers = async (req, res) => {
           joinedAt: member.createdAt,
           department: departmentName,
           status: "active",
-
-          // fallback only if absolutely needed
-          name: profileData.name || null,
-          email: profileData.email || null,
+          name: profileData.name,
+          email: profileData.email,
         };
       })
     );
