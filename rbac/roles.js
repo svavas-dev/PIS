@@ -12,8 +12,8 @@ const roles = {
         permissions.CHARTER_UPDATE,
         permissions.CHARTER_DELETE,
         permissions.VIEW_CHARTER,
-        permissions.ADD_TEAM_MEMBER,
-        permissions.REMOVE_TEAM_MEMBER,
+        permissions.ADD_MEMBER,
+        permissions.REMOVE_MEMBER,
         permissions.VIEW_TEAM,
         permissions.ADD_MENTOR,
         permissions.REMOVE_MENTOR,
@@ -24,7 +24,7 @@ const roles = {
         permissions.RESPOND_TO_PROJ_REQ,
         permissions.VIEW_PROJECT_REQUESTS
     ],
-    TEAM_MEMBER: [
+    MEMBER: [
         permissions.VIEW_CHARTER,
         permissions.VIEW_TEAM,
         permissions.VIEW_MENTORS,

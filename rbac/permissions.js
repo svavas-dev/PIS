@@ -13,8 +13,8 @@ module.exports ={
     CHARTER_DELETE: 'delete:charter',
     VIEW_CHARTER: 'view:charter',
 
-    ADD_TEAM_MEMBER: 'add:team_member',
-    REMOVE_TEAM_MEMBER: 'remove:team_member',
+    ADD_MEMBER: 'add:MEMBER',
+    REMOVE_MEMBER: 'remove:MEMBER',
     VIEW_TEAM: 'view:team',
 
     ADD_MENTOR: 'add:mentor',

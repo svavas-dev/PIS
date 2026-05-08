@@ -207,13 +207,41 @@ const respondToProjectRequest = async (req, res) => {
       }
 
       // 🔥 Add to team
-      await ProjectTeam.create({
-        projectId: request.projectId,
-        userId: userToAdd,
-        projectRole: "MEMBER",
-        role,
-        category,
-      });
+    const mentorshipRoles = [
+  "Industry Mentor",
+  "Functional Mentor",
+];
+
+const finalProjectRole = mentorshipRoles.includes(role)
+  ? "MENTOR"
+  : "MEMBER";
+
+/* =====================================================
+   AUTO CATEGORY MAPPING
+===================================================== */
+
+const finalCategory = mentorshipRoles.includes(role)
+  ? "MENTORSHIP_AND_ADVISORY"
+  : "TEAM";
+
+/* =====================================================
+   ADD MEMBER
+===================================================== */
+
+await ProjectTeam.create({
+  projectId: request.projectId,
+  userId: userToAdd,
+
+  // 🔥 authority
+  projectRole: finalProjectRole,
+
+  // 🔥 functional role
+  role,
+
+  // 🔥 grouping
+  category: finalCategory,
+});
+
 
       console.log("✅ User added with role:", role);
     }

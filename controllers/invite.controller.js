@@ -13,15 +13,19 @@ const sendInvite = async (req, res) => {
   try {
     const {
       projectId,
-      username,   // for internal
-      email,      // for external
+      username,
+      email,
+
+      // 🔥 ONLY ROLE NOW
       role,
-      category,
+
       message,
     } = req.body;
 
     if (!req.user) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
     }
 
     const senderId = req.user.id;
@@ -30,9 +34,9 @@ const sendInvite = async (req, res) => {
        VALIDATION
     ================================ */
 
-    if (!projectId || !role || !category) {
+    if (!projectId || !role) {
       return res.status(400).json({
-        message: "projectId, role, category are required",
+        message: "projectId and role are required",
       });
     }
 
@@ -43,22 +47,40 @@ const sendInvite = async (req, res) => {
     }
 
     /* =====================================================
-       ================= INTERNAL INVITE ====================
+       AUTO CATEGORY MAPPING
+    ===================================================== */
+
+    const mentorshipRoles = [
+      "Industry Mentor",
+      "Functional Mentor",
+    ];
+
+    const finalCategory = mentorshipRoles.includes(role)
+      ? "MENTORSHIP_AND_ADVISORY"
+      : "TEAM";
+
+    /* =====================================================
+       INTERNAL INVITE
     ===================================================== */
 
     if (username) {
+
       const iamResponse = await axios.get(
         `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
         {
           params: { username },
-          headers: { Authorization: req.headers.authorization },
+          headers: {
+            Authorization: req.headers.authorization,
+          },
         }
       );
 
       const users = iamResponse.data.users || [];
 
       if (!Array.isArray(users) || users.length === 0) {
-        return res.status(404).json({ message: "User not found" });
+        return res.status(404).json({
+          message: "User not found",
+        });
       }
 
       const matchedUser =
@@ -73,6 +95,7 @@ const sendInvite = async (req, res) => {
       }
 
       /* 🔥 PREVENT DUPLICATES */
+
       const existing = await project_requests.findOne({
         where: {
           projectId,
@@ -91,11 +114,14 @@ const sendInvite = async (req, res) => {
         projectId,
         senderId,
         receiverId,
+
         type: "INVITE",
 
-        // 🔥 NEW FIELDS
         role,
-        category,
+
+        // 🔥 AUTO CATEGORY
+        category: finalCategory,
+
         isExternal: false,
 
         message,
@@ -109,11 +135,11 @@ const sendInvite = async (req, res) => {
     }
 
     /* =====================================================
-       ================= EXTERNAL INVITE ====================
+       EXTERNAL INVITE
     ===================================================== */
 
     if (email) {
-      /* 🔥 PREVENT DUPLICATES */
+
       const existing = await project_requests.findOne({
         where: {
           projectId,
@@ -128,46 +154,53 @@ const sendInvite = async (req, res) => {
         });
       }
 
-      /* 🔐 GENERATE MAGIC TOKEN */
-      const token = crypto.randomBytes(32).toString("hex");
+      const token = crypto
+        .randomBytes(32)
+        .toString("hex");
 
       const request = await project_requests.create({
         projectId,
         senderId,
         email,
+
         type: "INVITE",
 
         role,
-        category,
+
+        // 🔥 AUTO CATEGORY
+        category: finalCategory,
+
         isExternal: true,
 
         magicToken: token,
-        expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24), // 24 hrs
+
+        expiresAt: new Date(
+          Date.now() + 1000 * 60 * 60 * 24
+        ),
 
         message,
         status: "PENDING",
       });
 
-      /* ===============================
-         TODO: SEND EMAIL HERE
-      ================================ */
-
-      const link = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
+      const link =
+        `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
 
       console.log("📩 Magic Link:", link);
 
       return res.status(201).json({
         message: "External invitation sent",
         request,
-        magicLink: link, // remove in production
+        magicLink: link,
       });
     }
 
   } catch (error) {
+
     console.error(
       "Send invite error:",
       error.response?.data || error.message
     );
+
     return res.status(500).json({
       message: "Internal server error",
     });
