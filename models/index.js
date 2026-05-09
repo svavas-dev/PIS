@@ -7,6 +7,7 @@ const document = require("./documents");
 const Department = require("./departments");
 const DepartmentMember = require("./departmentmember");
 const NicCode = require("./Nic_code");
+const project_requests = require("./projectRequest");
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
@@ -141,5 +142,6 @@ module.exports = {
   document,
   Department,
   DepartmentMember,
-  NicCode
+  NicCode,
+  project_requests
 };

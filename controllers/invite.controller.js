@@ -1,6 +1,7 @@
 const axios = require("axios");
 const crypto = require("crypto");
-const project_requests = require("../models/projectRequest");
+const { project_requests, ProjReg } = require("../models");
+const transporter = require("../utils/mailer");
 
 /* =========================================================
    ================= SEND INVITE ============================
@@ -15,10 +16,7 @@ const sendInvite = async (req, res) => {
       projectId,
       username,
       email,
-
-      // 🔥 ONLY ROLE NOW
       role,
-
       message,
     } = req.body;
 
@@ -29,6 +27,33 @@ const sendInvite = async (req, res) => {
     }
 
     const senderId = req.user.id;
+
+    /* =====================================================
+       FETCH PROJECT
+    ===================================================== */
+
+    const project = await ProjReg.findByPk(projectId);
+
+    if (!project) {
+      return res.status(404).json({
+        message: "Project not found",
+      });
+    }
+
+    const projectName =
+      project.projectTitle ||
+      project.Teamname ||
+      "a project";
+
+    /* =====================================================
+       SENDER DETAILS
+    ===================================================== */
+
+    const senderName =
+      req.user.name ||
+      req.user.username ||
+      req.user.fullName ||
+      "A project leader";
 
     /* ===============================
        VALIDATION
@@ -69,6 +94,7 @@ const sendInvite = async (req, res) => {
         `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
         {
           params: { username },
+
           headers: {
             Authorization: req.headers.authorization,
           },
@@ -119,12 +145,12 @@ const sendInvite = async (req, res) => {
 
         role,
 
-        // 🔥 AUTO CATEGORY
         category: finalCategory,
 
         isExternal: false,
 
         message,
+
         status: "PENDING",
       });
 
@@ -154,6 +180,8 @@ const sendInvite = async (req, res) => {
         });
       }
 
+      /* 🔥 GENERATE TOKEN */
+
       const token = crypto
         .randomBytes(32)
         .toString("hex");
@@ -167,7 +195,6 @@ const sendInvite = async (req, res) => {
 
         role,
 
-        // 🔥 AUTO CATEGORY
         category: finalCategory,
 
         isExternal: true,
@@ -179,18 +206,96 @@ const sendInvite = async (req, res) => {
         ),
 
         message,
+
         status: "PENDING",
       });
+
+      /* 🔥 FRONTEND ACCEPT URL */
 
       const link =
         `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
 
       console.log("📩 Magic Link:", link);
 
+      /* =====================================================
+         SEND EMAIL
+      ===================================================== */
+
+      await transporter.sendMail({
+        from: process.env.EMAIL,
+
+        to: email,
+
+        subject: `Invitation to join ${projectName}`,
+
+        html: `
+          <div style="
+            font-family: Arial, sans-serif;
+            padding: 24px;
+            max-width: 600px;
+          ">
+
+            <h2 style="margin-bottom: 20px;">
+              Project Invitation
+            </h2>
+
+            <p>
+              <strong>${senderName}</strong>
+              has invited you to join
+              <strong>${projectName}</strong>.
+            </p>
+
+            <p>
+              <strong>Assigned Role:</strong> ${role}
+            </p>
+
+            ${
+              message
+                ? `
+                  <div style="
+                    margin-top: 18px;
+                    padding: 14px;
+                    background: #f5f5f5;
+                    border-radius: 8px;
+                  ">
+                    ${message}
+                  </div>
+                `
+                : ""
+            }
+
+            <div style="margin-top: 28px;">
+              <a
+                href="${link}"
+                style="
+                  background: #2563eb;
+                  color: white;
+                  padding: 12px 18px;
+                  border-radius: 8px;
+                  text-decoration: none;
+                  display: inline-block;
+                  font-weight: bold;
+                "
+              >
+                Accept Invitation
+              </a>
+            </div>
+
+            <p style="
+              margin-top: 24px;
+              color: #666;
+              font-size: 14px;
+            ">
+              This invitation expires in 24 hours.
+            </p>
+
+          </div>
+        `,
+      });
+
       return res.status(201).json({
-        message: "External invitation sent",
+        message: "External invitation sent successfully",
         request,
-        magicLink: link,
       });
     }
 
