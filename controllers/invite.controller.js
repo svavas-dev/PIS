@@ -383,8 +383,179 @@ const getSentProjectRequests = async (req, res) => {
     });
   }
 };
+const getInviteInfo = async (req, res) => {
+  try {
 
+    const { token } = req.query;
+
+    if (!token) {
+      return res.status(400).json({
+        message: "Invite token is required",
+      });
+    }
+
+    /* =====================================================
+       FIND INVITE
+    ===================================================== */
+
+    const invite = await project_requests.findOne({
+      where: {
+        magicToken: token,
+        type: "INVITE",
+        status: "PENDING",
+      },
+    });
+
+    if (!invite) {
+      return res.status(404).json({
+        valid: false,
+        message: "Invalid invitation",
+      });
+    }
+
+    /* =====================================================
+       CHECK EXPIRY
+    ===================================================== */
+
+    if (
+      invite.expiresAt &&
+      new Date(invite.expiresAt) < new Date()
+    ) {
+      return res.status(400).json({
+        valid: false,
+        message: "Invitation expired",
+      });
+    }
+
+    /* =====================================================
+       FETCH PROJECT
+    ===================================================== */
+
+    const project = await ProjReg.findByPk(
+      invite.projectId
+    );
+
+    if (!project) {
+      return res.status(404).json({
+        valid: false,
+        message: "Project not found",
+      });
+    }
+
+    /* =====================================================
+       FETCH INVITER DETAILS
+    ===================================================== */
+
+    let inviter = null;
+
+    try {
+
+      const iamResponse = await axios.get(
+        `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${invite.senderId}`
+      );
+
+      inviter =
+        iamResponse.data.user ||
+        iamResponse.data.data ||
+        iamResponse.data;
+
+    } catch (err) {
+
+      console.error(
+        "Failed to fetch inviter profile:",
+        err.message
+      );
+    }
+
+    /* =====================================================
+       CHECK IF USER ALREADY EXISTS
+    ===================================================== */
+
+    let existingUser = false;
+
+    try {
+
+      const searchResponse = await axios.get(
+        `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
+        {
+          params: {
+            email: invite.email,
+          },
+        }
+      );
+
+      const users =
+        searchResponse.data.users || [];
+
+      existingUser = users.length > 0;
+
+    } catch (err) {
+
+      console.error(
+        "User existence check failed:",
+        err.message
+      );
+    }
+
+    /* =====================================================
+       RESPONSE
+    ===================================================== */
+
+    return res.status(200).json({
+
+      valid: true,
+
+      invite: {
+
+        id: invite.id,
+
+        email: invite.email,
+
+        role: invite.role,
+
+        category: invite.category,
+
+        message: invite.message,
+
+        expiresAt: invite.expiresAt,
+
+        isExternal: invite.isExternal,
+
+        project: {
+          id: project.id,
+          title:
+            project.projectTitle ||
+            project.Teamname,
+        },
+
+        inviter: {
+          id: invite.senderId,
+
+          name:
+            inviter?.name ||
+            inviter?.username ||
+            inviter?.fullName ||
+            "Project Leader",
+        },
+
+        existingUser,
+      },
+    });
+
+  } catch (error) {
+
+    console.error(
+      "Get invite info error:",
+      error.response?.data || error.message
+    );
+
+    return res.status(500).json({
+      message: "Internal server error",
+    });
+  }
+};
 module.exports = {
   sendInvite,
   getSentProjectRequests,
+  getInviteInfo,
 };
