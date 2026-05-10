@@ -116,19 +116,49 @@ const sendProjectRequest = async (req, res) => {
    ================= GET RECEIVED REQUESTS ==================
 ========================================================= */
 
+const { resolveUserNames } = require("../utils/userResolver");
+
 const getProjectRequests = async (req, res) => {
+
   try {
+
     const userId = req.user.id;
 
-    const requests = await project_requests.findAll({
-      where: { receiverId: userId, status: "PENDING" },
+    const token = req.headers.authorization;
+
+    let requests = await project_requests.findAll({
+
+      where: {
+        receiverId: userId,
+        status: "PENDING",
+      },
+
       order: [["createdAt", "DESC"]],
+
+      raw: true,
     });
 
-    return res.status(200).json({ requests });
+    // Resolve sender names
+    requests = await resolveUserNames(
+      requests,
+      ["senderId"],
+      token
+    );
+
+    return res.status(200).json({
+      requests,
+    });
+
   } catch (error) {
-    console.error("Error fetching project requests:", error);
-    return res.status(500).json({ message: "Internal server error" });
+
+    console.error(
+      "Error fetching project requests:",
+      error
+    );
+
+    return res.status(500).json({
+      message: "Internal server error",
+    });
   }
 };
 
