@@ -1,4 +1,4 @@
-const iamService = require("../servicesiam.services");
+const iamService = require("../services/iam.services");
 
 exports.resolveUserNames = async (dataArray, fields, token) => {
   // ✅ Safety guards
