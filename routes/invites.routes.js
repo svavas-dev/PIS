@@ -8,6 +8,7 @@ const {
   sendInvite,
   getSentProjectRequests,
   getInviteInfo,
+  acceptExternalInvite
 } = require("../controllers/invite.controller");
 
 console.log("🔥 INVITES ROUTES FILE LOADED");
@@ -17,11 +18,6 @@ router.get("/debug", (req, res) =>
 );
 
 router.use((req, res, next) => {
-  console.log(
-    "➡️ Request ENTERED invites router:",
-    req.method,
-    req.originalUrl
-  );
 
   next();
 });
@@ -53,6 +49,15 @@ router.get(
 router.get(
   "/validate",
   getInviteInfo
+);
+/* =====================================================
+   ACCEPT EXTERNAL INVITE
+===================================================== */
+
+router.post(
+  "/accept-external",
+  auth,
+  acceptExternalInvite
 );
 
 module.exports = router;

@@ -280,10 +280,166 @@ const viewProjectRequests = async (req, res) => {
   }
 };
 
+const getReceivedInvites = async (req, res) => {
+  try {
+
+    if (!req.user) {
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
+    }
+
+    const invites =
+      await project_requests.findAll({
+        where: {
+          receiverId: req.user.id,
+          type: "INVITE",
+          status: "PENDING",
+        },
+        order: [["createdAt", "DESC"]],
+      });
+
+    return res.status(200).json({
+      invites,
+    });
+
+  } catch (error) {
+
+    console.error(
+      "Get invites error:",
+      error
+    );
+
+    return res.status(500).json({
+      message:
+        "Internal server error",
+    });
+  }
+};
+
+const respondToInvite = async (req, res) => {
+  try {
+
+    if (!req.user) {
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
+    }
+
+    const {
+      inviteId,
+      action,
+    } = req.body;
+
+    if (
+      !["ACCEPTED", "REJECTED"]
+        .includes(action)
+    ) {
+      return res.status(400).json({
+        message: "Invalid action",
+      });
+    }
+
+    const invite =
+      await project_requests.findOne({
+        where: {
+          id: inviteId,
+          receiverId: req.user.id,
+          type: "INVITE",
+          status: "PENDING",
+        },
+      });
+
+    if (!invite) {
+      return res.status(404).json({
+        message: "Invite not found",
+      });
+    }
+
+    // ==============================
+    // ACCEPT
+    // ==============================
+
+    if (action === "ACCEPTED") {
+
+      const existingMember =
+        await ProjectTeam.findOne({
+          where: {
+            projectId:
+              invite.projectId,
+
+            userId:
+              req.user.id,
+          },
+        });
+
+      if (existingMember) {
+
+        return res.status(400).json({
+          message:
+            "Already part of project",
+        });
+      }
+
+      const mentorshipRoles = [
+        "Industry Mentor",
+        "Functional Mentor",
+      ];
+
+      const finalProjectRole =
+        mentorshipRoles.includes(
+          invite.role
+        )
+          ? "MENTOR"
+          : "MEMBER";
+
+      await ProjectTeam.create({
+        projectId:
+          invite.projectId,
+
+        userId:
+          req.user.id,
+
+        projectRole:
+          finalProjectRole,
+
+        role:
+          invite.role,
+
+        category:
+          invite.category,
+      });
+    }
+
+    invite.status = action;
+
+    await invite.save();
+
+    return res.status(200).json({
+      message:
+        `Invite ${action.toLowerCase()} successfully`,
+    });
+
+  } catch (error) {
+
+    console.error(
+      "Respond invite error:",
+      error
+    );
+
+    return res.status(500).json({
+      message:
+        "Internal server error",
+    });
+  }
+};
+
 module.exports = {
   searchprojects,
   sendProjectRequest,
   getProjectRequests,
   respondToProjectRequest,
   viewProjectRequests,
+  getReceivedInvites,
+  respondToInvite
 };

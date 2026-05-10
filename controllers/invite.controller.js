@@ -212,8 +212,8 @@ const sendInvite = async (req, res) => {
 
       /* 🔥 FRONTEND ACCEPT URL */
 
-      const link =
-        `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
+const link =
+  `${process.env.FRONTEND_URL}/accept-invite/${token}`;
 
       console.log("📩 Magic Link:", link);
 
@@ -385,7 +385,6 @@ const getSentProjectRequests = async (req, res) => {
 };
 const getInviteInfo = async (req, res) => {
   try {
-
     const { token } = req.query;
 
     if (!token) {
@@ -417,10 +416,7 @@ const getInviteInfo = async (req, res) => {
        CHECK EXPIRY
     ===================================================== */
 
-    if (
-      invite.expiresAt &&
-      new Date(invite.expiresAt) < new Date()
-    ) {
+    if (invite.expiresAt && new Date(invite.expiresAt) < new Date()) {
       return res.status(400).json({
         valid: false,
         message: "Invitation expired",
@@ -431,9 +427,7 @@ const getInviteInfo = async (req, res) => {
        FETCH PROJECT
     ===================================================== */
 
-    const project = await ProjReg.findByPk(
-      invite.projectId
-    );
+    const project = await ProjReg.findByPk(invite.projectId);
 
     if (!project) {
       return res.status(404).json({
@@ -443,70 +437,13 @@ const getInviteInfo = async (req, res) => {
     }
 
     /* =====================================================
-       FETCH INVITER DETAILS
-    ===================================================== */
-
-    let inviter = null;
-
-    try {
-
-      const iamResponse = await axios.get(
-        `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${invite.senderId}`
-      );
-
-      inviter =
-        iamResponse.data.user ||
-        iamResponse.data.data ||
-        iamResponse.data;
-
-    } catch (err) {
-
-      console.error(
-        "Failed to fetch inviter profile:",
-        err.message
-      );
-    }
-
-    /* =====================================================
-       CHECK IF USER ALREADY EXISTS
-    ===================================================== */
-
-    let existingUser = false;
-
-    try {
-
-      const searchResponse = await axios.get(
-        `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
-        {
-          params: {
-            email: invite.email,
-          },
-        }
-      );
-
-      const users =
-        searchResponse.data.users || [];
-
-      existingUser = users.length > 0;
-
-    } catch (err) {
-
-      console.error(
-        "User existence check failed:",
-        err.message
-      );
-    }
-
-    /* =====================================================
        RESPONSE
     ===================================================== */
 
     return res.status(200).json({
-
       valid: true,
 
       invite: {
-
         id: invite.id,
 
         email: invite.email,
@@ -523,30 +460,142 @@ const getInviteInfo = async (req, res) => {
 
         project: {
           id: project.id,
-          title:
-            project.projectTitle ||
-            project.Teamname,
+          title: project.projectTitle || project.Teamname,
         },
 
         inviter: {
           id: invite.senderId,
-
-          name:
-            inviter?.name ||
-            inviter?.username ||
-            inviter?.fullName ||
-            "Project Leader",
+          name: "Project Leader",
         },
 
-        existingUser,
+        // frontend can decide later
+        existingUser: false,
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Get invite info error:",
+      error.response?.data || error.message,
+    );
+
+    return res.status(500).json({
+      message: "Internal server error",
+    });
+  }
+  
+};
+const acceptExternalInvite = async (req, res) => {
+  try {
+
+    if (!req.user) {
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
+    }
+
+    const { token } = req.body;
+
+    if (!token) {
+      return res.status(400).json({
+        message: "Invite token is required",
+      });
+    }
+
+    /* =====================================================
+       FIND INVITE
+    ===================================================== */
+
+    const invite = await project_requests.findOne({
+      where: {
+        magicToken: token,
+        type: "INVITE",
+        isExternal: true,
+        status: "PENDING",
+      },
+    });
+
+    if (!invite) {
+      return res.status(404).json({
+        message: "Invalid invitation",
+      });
+    }
+
+    /* =====================================================
+       CHECK EXPIRY
+    ===================================================== */
+
+    if (
+      invite.expiresAt &&
+      new Date(invite.expiresAt) < new Date()
+    ) {
+      return res.status(400).json({
+        message: "Invitation expired",
+      });
+    }
+
+    /* =====================================================
+       VALIDATE EMAIL MATCH
+    ===================================================== */
+
+    const userEmail =
+      req.user.email?.toLowerCase()?.trim();
+
+    const inviteEmail =
+      invite.email?.toLowerCase()?.trim();
+
+    if (userEmail !== inviteEmail) {
+      return res.status(403).json({
+        message:
+          "This invitation belongs to another email address",
+      });
+    }
+
+    /* =====================================================
+       PREVENT SELF ACCEPT DUPLICATES
+    ===================================================== */
+
+    if (
+      invite.receiverId &&
+      invite.receiverId === req.user.id
+    ) {
+      return res.status(400).json({
+        message: "Invitation already accepted",
+      });
+    }
+
+    /* =====================================================
+       ACCEPT INVITE
+    ===================================================== */
+
+    invite.receiverId = req.user.id;
+
+    invite.status = "ACCEPTED";
+
+    invite.acceptedAt = new Date();
+
+    await invite.save();
+
+    /* =====================================================
+       RESPONSE
+    ===================================================== */
+
+    return res.status(200).json({
+      message: "Invitation accepted successfully",
+
+      invite: {
+        id: invite.id,
+        projectId: invite.projectId,
+        role: invite.role,
+        category: invite.category,
+        status: invite.status,
       },
     });
 
   } catch (error) {
 
     console.error(
-      "Get invite info error:",
-      error.response?.data || error.message
+      "Accept external invite error:",
+      error.response?.data || error.message,
     );
 
     return res.status(500).json({
@@ -554,8 +603,10 @@ const getInviteInfo = async (req, res) => {
     });
   }
 };
+
 module.exports = {
   sendInvite,
   getSentProjectRequests,
   getInviteInfo,
+  acceptExternalInvite
 };

@@ -8,6 +8,8 @@ const {
     sendProjectRequest,
     getProjectRequests,
     respondToProjectRequest,
+    getReceivedInvites,
+    respondToInvite
 } = require("../controllers/request.controller");
 /**
  * 
@@ -33,5 +35,31 @@ router.get("/requests/myrequests", auth, getProjectRequests);
  * Example: POST /requests/respond
  * */
 router.post("/requests/respond", auth, respondToProjectRequest);
+/**
+ *
+ * Get received project invites
+ * Example: GET /invites/received
+ *
+ */
+router.get(
+  "/invites/received",
+  auth,
+  getReceivedInvites
+);
+
+/**
+ *
+ * Respond to project invite
+ * ACCEPTED or REJECTED
+ *
+ * Example:
+ * POST /invites/respond
+ *
+ */
+router.post(
+  "/invites/respond",
+  auth,
+  respondToInvite
+);
 
 module.exports = router;
