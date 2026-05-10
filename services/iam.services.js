@@ -28,7 +28,7 @@ exports.getUsersByIds = async (userIds, token) => {
       { userIds },
       {
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: token,
         },
         timeout: 5000, // 🔥 prevents hanging → no more 504
       }
