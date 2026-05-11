@@ -116,18 +116,15 @@ const sendProjectRequest = async (req, res) => {
    ================= GET RECEIVED REQUESTS ==================
 ========================================================= */
 
+const axios = require("axios");
 const { resolveUserNames } = require("../utils/userResolver");
 
 const getProjectRequests = async (req, res) => {
-
   try {
-
     const userId = req.user.id;
-
     const token = req.headers.authorization;
 
     let requests = await project_requests.findAll({
-
       where: {
         receiverId: userId,
         status: "PENDING",
@@ -138,11 +135,92 @@ const getProjectRequests = async (req, res) => {
       raw: true,
     });
 
-    // Resolve sender names
+    // Preserve original sender UUID
+    requests = requests.map((request) => ({
+      ...request,
+      senderUserId: request.senderId,
+    }));
+
+    // Mutates senderId -> resolved username
     requests = await resolveUserNames(
       requests,
       ["senderId"],
       token
+    );
+
+    // Fetch sender profiles
+    await Promise.all(
+      requests.map(async (request) => {
+        try {
+          console.log(
+            "🌐 IAM URL:",
+            `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${request.senderUserId}`
+          );
+
+          const response = await axios.get(
+            `${process.env.IAM_BASE_URL}/api/teamsprofile/profile/${request.senderUserId}`,
+            {
+              headers: {
+                Authorization: token,
+              },
+            }
+          );
+
+          console.log("✅ IAM PROFILE RESPONSE RECEIVED");
+
+          const profile =
+            response.data?.data ||
+            response.data ||
+            {};
+
+          request.senderProfile = {
+            ...profile,
+
+            fullName: [
+              profile.Firstname,
+              profile.middlename,
+              profile.lastname,
+            ]
+              .filter(Boolean)
+              .join(" "),
+
+            bio: profile.about || "",
+
+            skills: profile.skills || [],
+
+            github:
+              profile.links?.github ||
+              profile.github ||
+              "",
+
+            portfolio:
+              profile.links?.portfolio ||
+              profile.website ||
+              "",
+
+            education: [
+              profile.course,
+              profile.branch,
+              profile.institute,
+            ]
+              .filter(Boolean)
+              .join(" • "),
+          };
+
+        } catch (err) {
+          console.error(
+            "❌ Failed to fetch sender profile:",
+            err.message
+          );
+
+          request.senderProfile = null;
+        }
+      })
+    );
+
+    console.log(
+      "RESOLVED REQUESTS:",
+      JSON.stringify(requests, null, 2)
     );
 
     return res.status(200).json({
@@ -162,9 +240,6 @@ const getProjectRequests = async (req, res) => {
   }
 };
 
-/* =========================================================
-   ================= RESPOND TO REQUEST =====================
-========================================================= */
 
 const respondToProjectRequest = async (req, res) => {
   try {
