@@ -33,6 +33,8 @@ Thumbs.db
 *.swp
 *.swo
 /uploads
+/scripts
+scripts/
 
 # --- TypeScript (if used) ---
 *.tsbuildinfo
