@@ -71,7 +71,7 @@ app.use((err, req, res, next) => {
     .then(() => {
         console.log("✓ Database connected");
 
-         // Sync models (optional—but good in dev)
+         sequelize.sync({ alter: true }) 
       
 
     })

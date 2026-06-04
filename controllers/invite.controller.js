@@ -1,6 +1,10 @@
 const axios = require("axios");
 const crypto = require("crypto");
-const { project_requests, ProjReg } = require("../models");
+const {
+  project_requests,
+  ProjReg,
+  ProjectTeam,
+} = require("../models");
 const transporter = require("../utils/mailer");
 
 /* =========================================================
@@ -484,7 +488,11 @@ const getInviteInfo = async (req, res) => {
   }
   
 };
+const sequelize = require("../config/db");
+
 const acceptExternalInvite = async (req, res) => {
+  let transaction;
+
   try {
 
     if (!req.user) {
@@ -534,6 +542,20 @@ const acceptExternalInvite = async (req, res) => {
     }
 
     /* =====================================================
+       VALIDATE PROJECT
+    ===================================================== */
+
+    const project = await ProjReg.findByPk(
+      invite.projectId
+    );
+
+    if (!project) {
+      return res.status(404).json({
+        message: "Project no longer exists",
+      });
+    }
+
+    /* =====================================================
        VALIDATE EMAIL MATCH
     ===================================================== */
 
@@ -551,16 +573,49 @@ const acceptExternalInvite = async (req, res) => {
     }
 
     /* =====================================================
-       PREVENT SELF ACCEPT DUPLICATES
+       START TRANSACTION
     ===================================================== */
 
-    if (
-      invite.receiverId &&
-      invite.receiverId === req.user.id
-    ) {
-      return res.status(400).json({
-        message: "Invitation already accepted",
+    transaction =
+      await sequelize.transaction();
+
+    /* =====================================================
+       CHECK MEMBERSHIP
+    ===================================================== */
+
+    const existingMembership =
+      await ProjectTeam.findOne({
+        where: {
+          projectId: invite.projectId,
+          userId: req.user.id,
+        },
+        transaction,
       });
+
+    /* =====================================================
+       CREATE MEMBERSHIP IF NEEDED
+    ===================================================== */
+
+    if (!existingMembership) {
+
+      await ProjectTeam.create(
+        {
+          projectId: invite.projectId,
+
+          userId: req.user.id,
+
+          projectRole: "MEMBER",
+
+          role: invite.role,
+
+          category: invite.category,
+
+          joinedAt: new Date(),
+        },
+        {
+          transaction,
+        }
+      );
     }
 
     /* =====================================================
@@ -573,29 +628,60 @@ const acceptExternalInvite = async (req, res) => {
 
     invite.acceptedAt = new Date();
 
-    await invite.save();
+    // invalidate link after use
+    invite.magicToken = null;
+
+    invite.expiresAt = null;
+
+    await invite.save({
+      transaction,
+    });
+
+    /* =====================================================
+       COMMIT
+    ===================================================== */
+
+    await transaction.commit();
 
     /* =====================================================
        RESPONSE
     ===================================================== */
 
     return res.status(200).json({
-      message: "Invitation accepted successfully",
+      message:
+        "Invitation accepted successfully",
+
+      project: {
+        id: invite.projectId,
+        title:
+          project.projectTitle ||
+          project.Teamname,
+      },
+
+      role: {
+        projectRole: "MEMBER",
+        role: invite.role,
+        category: invite.category,
+      },
 
       invite: {
         id: invite.id,
-        projectId: invite.projectId,
-        role: invite.role,
-        category: invite.category,
         status: invite.status,
+        acceptedAt: invite.acceptedAt,
       },
     });
 
   } catch (error) {
 
+    if (transaction) {
+      await transaction.rollback();
+    }
+
     console.error(
       "Accept external invite error:",
-      error.response?.data || error.message,
+      error.response?.data ||
+      error.message ||
+      error
     );
 
     return res.status(500).json({
