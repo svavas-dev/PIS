@@ -1,4 +1,4 @@
-const { ProjReg, ProjectCharter, ProjectVersion, CSF, ProjectTeam } = require("../models");
+const { ProjReg, ProjectCharter, ProjectVersion, CSF, ProjectTeam, ProjectCharterReview } = require("../models");
 const sequelize = require('../config/db')
 
 const createCharter = async (req, res) => {
@@ -371,12 +371,16 @@ const getCharterVersionById = async (req, res) => {
   }
 };
 
+
+
 const acceptCharterVersion = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
     if (!req.user || !req.user.id) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
     }
 
     const userId = req.user.id;
@@ -390,7 +394,7 @@ const acceptCharterVersion = async (req, res) => {
         {
           model: ProjectCharter,
           as: "charter",
-          attributes: ["id", "projectId"], // ✅ optimize
+          attributes: ["id", "projectId"],
         },
       ],
       transaction,
@@ -398,7 +402,9 @@ const acceptCharterVersion = async (req, res) => {
 
     if (!version) {
       await transaction.rollback();
-      return res.status(404).json({ message: "Charter version not found" });
+      return res.status(404).json({
+        message: "Charter version not found",
+      });
     }
 
     const charter = version.charter;
@@ -413,11 +419,16 @@ const acceptCharterVersion = async (req, res) => {
     /* ===============================
        2️⃣ Fetch Project
     =============================== */
-    const project = await ProjReg.findByPk(charter.projectId, { transaction });
+    const project = await ProjReg.findByPk(
+      charter.projectId,
+      { transaction }
+    );
 
     if (!project) {
       await transaction.rollback();
-      return res.status(404).json({ message: "Project not found" });
+      return res.status(404).json({
+        message: "Project not found",
+      });
     }
 
     /* ===============================
@@ -426,25 +437,84 @@ const acceptCharterVersion = async (req, res) => {
     if (project.ProjectLeaderId !== userId) {
       await transaction.rollback();
       return res.status(403).json({
-        message: "Only project leader can accept a charter",
+        message:
+          "Only project leader can activate a charter",
       });
     }
 
     /* ===============================
-       4️⃣ Only DRAFT can be accepted
+       4️⃣ Must Be SUBMITTED
     =============================== */
-    if (version.validationStatus !== "DRAFT") {
+    if (version.validationStatus !== "SUBMITTED") {
       await transaction.rollback();
       return res.status(409).json({
-        message: "Only DRAFT versions can be accepted",
+        message:
+          "Only submitted charter versions can be activated",
       });
     }
 
     /* ===============================
-       5️⃣ Archive old accepted version
+       5️⃣ Check Mentor Reviews
+    =============================== */
+
+    const totalReviews =
+      await ProjectCharterReview.count({
+        where: {
+          charterVersionId: version.id,
+        },
+        transaction,
+      });
+
+    /*
+      No mentors assigned
+      → allow activation directly
+    */
+    if (totalReviews > 0) {
+
+      const pendingReviews =
+        await ProjectCharterReview.count({
+          where: {
+            charterVersionId: version.id,
+            decision: "PENDING",
+          },
+          transaction,
+        });
+
+      if (pendingReviews > 0) {
+        await transaction.rollback();
+
+        return res.status(400).json({
+          message:
+            "All mentor reviews must be completed before activation",
+        });
+      }
+
+      const feedbackReviews =
+        await ProjectCharterReview.count({
+          where: {
+            charterVersionId: version.id,
+            decision: "FEEDBACK",
+          },
+          transaction,
+        });
+
+      if (feedbackReviews > 0) {
+        await transaction.rollback();
+
+        return res.status(400).json({
+          message:
+            "Mentor feedback exists. Resolve feedback before activating charter",
+        });
+      }
+    }
+
+    /* ===============================
+       6️⃣ Archive Old Accepted Version
     =============================== */
     await ProjectVersion.update(
-      { validationStatus: "ARCHIVED" },
+      {
+        validationStatus: "ARCHIVED",
+      },
       {
         where: {
           charterId: charter.id,
@@ -455,33 +525,45 @@ const acceptCharterVersion = async (req, res) => {
     );
 
     /* ===============================
-       6️⃣ Accept this version
+       7️⃣ Accept This Version
     =============================== */
     await version.update(
-      { validationStatus: "ACCEPTED" },
+      {
+        validationStatus: "ACCEPTED",
+      },
       { transaction }
     );
 
     /* ===============================
-       7️⃣ Set as ACTIVE version
+       8️⃣ Make Active
     =============================== */
     await charter.update(
-      { activeVersionId: version.id },
+      {
+        activeVersionId: version.id,
+      },
       { transaction }
     );
 
     await transaction.commit();
 
     return res.status(200).json({
-      message: "Charter version accepted successfully",
+      message:
+        "Charter version accepted successfully",
       acceptedVersionId: version.id,
     });
 
   } catch (err) {
+
     await transaction.rollback();
-    console.error("🔥 ACCEPT CHARTER FAILED", err);
+
+    console.error(
+      "🔥 ACCEPT CHARTER FAILED",
+      err
+    );
+
     return res.status(500).json({
-      message: "Failed to accept charter version",
+      message:
+        "Failed to accept charter version",
       error: err.message,
     });
   }
@@ -815,4 +897,289 @@ const getProjectRoles = async (req, res) => {
   }
 };
 
-module.exports = { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion, getProjectCSFs, getProjectRoles };
+const submitCharterForReview = async (req, res) => {
+
+  const transaction =
+    await sequelize.transaction();
+
+  try {
+
+    const userId = req.user.id;
+    const { versionId } = req.params;
+
+    const version =
+      await ProjectVersion.findByPk(
+        versionId,
+        {
+          include: [
+            {
+              model: ProjectCharter,
+              as: "charter",
+            },
+          ],
+          transaction,
+        }
+      );
+
+    if (!version) {
+      await transaction.rollback();
+
+      return res.status(404).json({
+        message:
+          "Charter version not found",
+      });
+    }
+
+    const project =
+      await ProjReg.findByPk(
+        version.charter.projectId,
+        { transaction }
+      );
+
+    if (
+      project.ProjectLeaderId !== userId
+    ) {
+      await transaction.rollback();
+
+      return res.status(403).json({
+        message:
+          "Only leader can submit charter",
+      });
+    }
+
+    if (
+      version.validationStatus !==
+      "DRAFT"
+    ) {
+      await transaction.rollback();
+
+      return res.status(400).json({
+        message:
+          "Only draft charters can be submitted",
+      });
+    }
+
+    const mentors =
+      await ProjectTeam.findAll({
+        where: {
+          projectId: project.id,
+          category:
+            "MENTORSHIP_AND_ADVISORY",
+        },
+        transaction,
+      });
+
+    await ProjectCharterReview.destroy({
+      where: {
+        charterVersionId: version.id,
+      },
+      transaction,
+    });
+
+    await ProjectCharterReview.bulkCreate(
+      mentors.map((mentor) => ({
+        charterVersionId:
+          version.id,
+
+        reviewerId:
+          mentor.userId,
+
+        reviewerRole:
+          mentor.role,
+
+        decision:
+          "PENDING",
+      })),
+      { transaction }
+    );
+
+    await version.update(
+      {
+        validationStatus:
+          "SUBMITTED",
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    return res.json({
+      message:
+        "Charter submitted for mentor review",
+    });
+
+  } catch (err) {
+
+    await transaction.rollback();
+
+    return res.status(500).json({
+      message: err.message,
+    });
+  }
+};
+
+
+const reviewCharter = async (
+  req,
+  res
+) => {
+
+  try {
+
+    const userId = req.user.id;
+
+    const { versionId } =
+      req.params;
+
+    const {
+      decision,
+      feedback,
+    } = req.body;
+
+    const review =
+      await ProjectCharterReview.findOne(
+        {
+          where: {
+            charterVersionId:
+              versionId,
+            reviewerId:
+              userId,
+          },
+        }
+      );
+
+    if (!review) {
+      return res.status(403).json({
+        message:
+          "You are not a reviewer",
+      });
+    }
+
+    await review.update({
+      decision,
+      feedback:
+        feedback || null,
+      reviewedAt:
+        new Date(),
+    });
+
+    return res.json({
+      message:
+        "Review submitted successfully",
+    });
+
+  } catch (err) {
+
+    return res.status(500).json({
+      message: err.message,
+    });
+  }
+};
+
+const getCharterReviews =
+  async (req, res) => {
+
+    try {
+
+      const reviews =
+        await ProjectCharterReview.findAll(
+          {
+            where: {
+              charterVersionId:
+                req.params.versionId,
+            },
+            order: [
+              ["createdAt", "ASC"],
+            ],
+          }
+        );
+
+      return res.json({
+        reviews,
+      });
+
+    } catch (err) {
+
+      return res.status(500).json({
+        message:
+          err.message,
+      });
+    }
+  };
+
+  const addReviewComment = async (req, res) => {
+  try {
+
+    const userId = req.user.id;
+
+    const { reviewId } = req.params;
+
+    const { message } = req.body;
+
+    if (!message?.trim()) {
+      return res.status(400).json({
+        message: "Message required",
+      });
+    }
+
+    const review =
+      await ProjectCharterReview.findByPk(
+        reviewId
+      );
+
+    if (!review) {
+      return res.status(404).json({
+        message: "Review not found",
+      });
+    }
+
+    const comment =
+      await ProjectCharterReviewComment.create({
+        reviewId,
+        userId,
+        message: message.trim(),
+      });
+
+    return res.status(201).json({
+      comment,
+    });
+
+  } catch (err) {
+
+    return res.status(500).json({
+      message: err.message,
+    });
+  }
+};
+
+const getReviewComments = async (
+  req,
+  res
+) => {
+
+  try {
+
+    const comments =
+      await ProjectCharterReviewComment.findAll({
+        where: {
+          reviewId:
+            req.params.reviewId,
+        },
+        order: [["createdAt", "ASC"]],
+      });
+
+    return res.status(200).json({
+      comments,
+    });
+
+  } catch (err) {
+
+    return res.status(500).json({
+      message: err.message,
+    });
+  }
+};
+module.exports = { createCharter, getActiveCharterByProject,
+   getCharterVersionsByProject, getCharterVersionById,
+    acceptCharterVersion, createNewCharterVersion,
+     updateCharterVersion, getProjectCSFs, getProjectRoles, submitCharterForReview, reviewCharter, getCharterReviews, addReviewComment, getReviewComments };

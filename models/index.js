@@ -8,6 +8,8 @@ const Department = require("./departments");
 const DepartmentMember = require("./departmentmember");
 const NicCode = require("./Nic_code");
 const project_requests = require("./projectRequest");
+const ProjectCharterReview = require("./charter_reviews");
+const ProjectCharterReviewComment = require("./charter_review_comments");
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
@@ -130,6 +132,23 @@ ProjReg.belongsTo(NicCode, {
   foreignKey: "nicCode",
   as: "industry",
 });
+
+ProjectCharterReview.hasMany(
+  ProjectCharterReviewComment,
+  {
+    foreignKey: "reviewId",
+    as: "comments",
+    onDelete: "CASCADE",
+  }
+);
+
+ProjectCharterReviewComment.belongsTo(
+  ProjectCharterReview,
+  {
+    foreignKey: "reviewId",
+    as: "review",
+  }
+);
 /* =====================================================
    EXPORT
 ===================================================== */
@@ -143,5 +162,7 @@ module.exports = {
   Department,
   DepartmentMember,
   NicCode,
+  ProjectCharterReview,
+  ProjectCharterReviewComment,
   project_requests
 };
