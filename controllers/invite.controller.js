@@ -4,6 +4,8 @@ const {
   project_requests,
   ProjReg,
   ProjectTeam,
+  ProjectCharter,
+  ProjectVersion,
 } = require("../models");
 const transporter = require("../utils/mailer");
 
@@ -598,6 +600,28 @@ const acceptExternalInvite = async (req, res) => {
 
     if (!existingMembership) {
 
+      const isMentorInvite =
+        invite.category ===
+        "MENTORSHIP_AND_ADVISORY";
+
+      let isFirstMentor = false;
+
+      if (isMentorInvite) {
+
+        const mentorCount =
+          await ProjectTeam.count({
+            where: {
+              projectId: invite.projectId,
+              category:
+                "MENTORSHIP_AND_ADVISORY",
+            },
+            transaction,
+          });
+
+        isFirstMentor =
+          mentorCount === 0;
+      }
+
       await ProjectTeam.create(
         {
           projectId: invite.projectId,
@@ -616,6 +640,57 @@ const acceptExternalInvite = async (req, res) => {
           transaction,
         }
       );
+
+      /* =====================================================
+         FIRST MENTOR JOINED
+         FORCE ACTIVE CHARTER BACK TO DRAFT
+      ===================================================== */
+
+      if (isFirstMentor) {
+
+        const charter =
+          await ProjectCharter.findOne({
+            where: {
+              projectId:
+                invite.projectId,
+            },
+            transaction,
+          });
+
+        if (
+          charter?.activeVersionId
+        ) {
+
+          const activeVersion =
+            await ProjectVersion.findByPk(
+              charter.activeVersionId,
+              {
+                transaction,
+              }
+            );
+
+          if (
+            activeVersion &&
+            activeVersion.validationStatus ===
+              "ACCEPTED"
+          ) {
+
+            await activeVersion.update(
+              {
+                validationStatus:
+                  "DRAFT",
+              },
+              {
+                transaction,
+              }
+            );
+
+            console.log(
+              `📘 Charter ${activeVersion.id} moved back to DRAFT because first mentor joined`
+            );
+          }
+        }
+      }
     }
 
     /* =====================================================
@@ -628,7 +703,6 @@ const acceptExternalInvite = async (req, res) => {
 
     invite.acceptedAt = new Date();
 
-    // invalidate link after use
     invite.magicToken = null;
 
     invite.expiresAt = null;
