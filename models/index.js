@@ -10,6 +10,7 @@ const NicCode = require("./Nic_code");
 const project_requests = require("./projectRequest");
 const ProjectCharterReview = require("./charter_reviews");
 const ProjectCharterReviewComment = require("./charter_review_comments");
+const ProjectPhaseStatus = require("./projectphasestatus");
 /* =====================================================
    PROJECT ↔ TEAM
 ===================================================== */
@@ -164,5 +165,6 @@ module.exports = {
   NicCode,
   ProjectCharterReview,
   ProjectCharterReviewComment,
-  project_requests
+  project_requests,
+  ProjectPhaseStatus,
 };

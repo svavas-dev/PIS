@@ -29,9 +29,14 @@ const createProjectRegistration = async (req, res) => {
     } = req.body;
 
     /* ===============================
-       VALIDATION
+       REQUIRED FIELD VALIDATION
     ================================ */
-    if (!Teamname || !projectTitle || !projectCategory || !projectPhase) {
+    if (
+      !Teamname ||
+      !projectTitle ||
+      !projectCategory ||
+      !projectPhase
+    ) {
       return res.status(400).json({
         step: "PAYLOAD_VALIDATION",
         message: "Missing required fields"
@@ -61,14 +66,10 @@ const createProjectRegistration = async (req, res) => {
         Teamname,
         projectTitle,
         nicCode: projectCategory,
-        projectPhase,
+        projectPhase
       },
       { transaction }
     );
-
-    if (!newProject?.id) {
-      throw new Error("Project creation failed");
-    }
 
     /* ===============================
        TEAM ENTRY (LEADER + OWNER)
@@ -76,9 +77,9 @@ const createProjectRegistration = async (req, res) => {
     await ProjectTeam.create(
       {
         projectId: newProject.id,
-        userId: userId,
-        projectRole: "LEADER",   // authority
-        role: "Owner",           // functional role
+        userId,
+        projectRole: "LEADER",
+        role: "Owner",
         category: "TEAM"
       },
       { transaction }
@@ -94,7 +95,8 @@ const createProjectRegistration = async (req, res) => {
       data: {
         projectId: newProject.id,
         projectRole: "LEADER",
-        role: "Owner"
+        role: "Owner",
+        projectPhase: newProject.projectPhase
       }
     });
 
@@ -102,6 +104,19 @@ const createProjectRegistration = async (req, res) => {
     await transaction.rollback();
 
     console.error("❌ CREATE PROJECT FAILED:", err);
+
+    /* ===============================
+       ENUM / MODEL VALIDATION
+    ================================ */
+    if (
+      err.name === "SequelizeValidationError" ||
+      err.name === "SequelizeDatabaseError"
+    ) {
+      return res.status(400).json({
+        step: "MODEL_VALIDATION",
+        message: err.errors?.[0]?.message || err.message
+      });
+    }
 
     return res.status(500).json({
       step: "SERVER_ERROR",

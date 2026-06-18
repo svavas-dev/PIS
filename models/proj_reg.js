@@ -1,11 +1,12 @@
 const sequelize = require('../config/db');
-const DataTypes = require('sequelize');
+const { DataTypes } = require('sequelize');
+
+
 
 const ProjReg = sequelize.define('ProjReg', {
-
     id: {
         type: DataTypes.UUID,
-        defaultValue: DataTypes.UUIDV4,
+        defaultValue: DataTypes.UUIDV4, 
         primaryKey: true,
     },
 
@@ -28,19 +29,28 @@ const ProjReg = sequelize.define('ProjReg', {
         type: DataTypes.STRING(5),
         allowNull: false,
         references: {
-            model: 'nic_codes',   // reference table
+            model: 'nic_codes',
             key: 'code'
         }
     },
 
-    projectPhase: {
-        type: DataTypes.STRING,
-        allowNull: false
-    }
+projectPhase: {
+    type: DataTypes.ENUM(
+        'IDEATION',
+        'INITIATION',
+        'PLANNING',
+        'EARLY_EXECUTION',
+        'ACTIVE_DEVELOPMENT',
+        'MONITORING_CONTROL'
+    ),
+    allowNull: false,
+    defaultValue: 'INITIATION'
+}
 
 }, {
     tableName: 'proj_reg',
     timestamps: true,
 });
 
-module.exports = ProjReg;
+module.exports = 
+    ProjReg;
