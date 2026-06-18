@@ -71,7 +71,7 @@ app.use((err, req, res, next) => {
     .then(() => {
         console.log("✓ Database connected");
 
-         sequelize.sync({ alter: true }) 
+        //  sequelize.sync({ alter: true }) 
       
 
     })
