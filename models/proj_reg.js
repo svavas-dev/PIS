@@ -36,7 +36,7 @@ const ProjReg = sequelize.define('ProjReg', {
 
 projectPhase: {
     type: DataTypes.ENUM(
-        'IDEATION',
+        
         'INITIATION',
         'PLANNING',
         'EARLY_EXECUTION',
