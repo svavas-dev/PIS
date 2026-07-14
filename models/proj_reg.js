@@ -36,15 +36,15 @@ const ProjReg = sequelize.define('ProjReg', {
 
 projectPhase: {
     type: DataTypes.ENUM(
-        
-        'INITIATION',
-        'PLANNING',
-        'EARLY_EXECUTION',
-        'ACTIVE_DEVELOPMENT',
-        'MONITORING_CONTROL'
+     'Problem Identification & Validation',
+        'Ideation & Concept Validation',
+        'PoC',
+        'Prototype',
+        'Pilot',
+        'Deployment'
     ),
     allowNull: false,
-    defaultValue: 'INITIATION'
+    defaultValue: 'Problem Identification & Validation'
 }
 
 }, {

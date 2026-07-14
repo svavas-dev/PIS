@@ -1,4 +1,4 @@
-const { ProjReg, ProjectTeam, ProjectVersion, CSF, ProjectCharter, NicCode } =  require("../models");
+const { ProjReg, ProjectTeam, ProjectVersion, CSF, ProjectCharter, NicCode, ProjectPhaseStatus } =  require("../models");
 const createProjectRegistration = async (req, res) => {
   const transaction = await ProjReg.sequelize.transaction();
 

@@ -1,6 +1,14 @@
-const { ProjReg, ProjectCharter, ProjectVersion, CSF, ProjectTeam, ProjectCharterReview } = require("../models");
+const {
+  ProjReg,
+  ProjectCharter,
+  ProjectVersion,
+  CSF,
+  KRA, 
+  SubKRA,
+  ProjectTeam,
+  ProjectCharterReview,
+} = require("../models");
 const sequelize = require('../config/db')
-
 const createCharter = async (req, res) => {
   console.log("REQ BODY:", JSON.stringify(req.body, null, 2));
 
@@ -23,116 +31,222 @@ const createCharter = async (req, res) => {
       projectstart,
       projectend,
       risksAndAssumptions,
-      csfs = [],   // ✅ default safety
+      csfs = [],
     } = req.body;
 
     const project = await ProjReg.findByPk(projectId);
+
     if (!project) {
-      return res.status(404).json({ message: "Project not found" });
-    }
-
-    const isLeader = project.ProjectLeaderId === userId;
-
-    const isMember = await ProjectTeam.findOne({
-      where: { projectId, userId },
-    });
-
-    if (!isLeader && !isMember) {
-      return res.status(403).json({
-        message: "Only project members can create a charter",
+      return res.status(404).json({
+        message: "Project not found",
       });
     }
 
-    const existingCharter = await ProjectCharter.findOne({
-      where: { projectId },
-    });
+    const isLeader =
+      project.ProjectLeaderId === userId;
+
+    const isMember =
+      await ProjectTeam.findOne({
+        where: {
+          projectId,
+          userId,
+        },
+      });
+
+    if (!isLeader && !isMember) {
+      return res.status(403).json({
+        message:
+          "Only project members can create a charter",
+      });
+    }
+
+    const existingCharter =
+      await ProjectCharter.findOne({
+        where: {
+          projectId,
+        },
+      });
 
     if (existingCharter) {
       return res.status(409).json({
-        message: "Charter already exists. Create a new version instead.",
+        message:
+          "Charter already exists. Create a new version instead.",
       });
     }
 
     /* ===============================
-       ✅ CSF WEIGHT VALIDATION
+       CSF WEIGHT VALIDATION
     =============================== */
+
     const totalWeight = csfs.reduce(
-      (sum, csf) => sum + Number(csf.weight || 0),
+      (sum, csf) =>
+        sum + Number(csf.weight || 0),
       0
     );
 
     if (totalWeight !== 100) {
       return res.status(400).json({
-        message: "CSF weights must sum to 100",
+        message:
+          "CSF weights must sum to 100",
         totalWeight,
       });
     }
 
     /* ===============================
-       CREATE CHARTER + VERSION
+       CREATE CHARTER
     =============================== */
-    const charter = await ProjectCharter.create(
-      { projectId },
-      { transaction }
-    );
 
-    const version = await ProjectVersion.create(
-      {
-        charterId: charter.id,
-        versionNumber: 1,
-        createdBy: userId,
-
-        // 🔥 UPDATED FIELDS
-        projectAim,
-        mission,
-        vision,
-        problemIdentified,
-        rolesAndResponsibilities,
-
-        projectstart,
-        projectend,
-
-        risksAndAssumptions,
-
-        validationStatus: "DRAFT",
-      },
-      { transaction }
-    );
+    const charter =
+      await ProjectCharter.create(
+        {
+          projectId,
+        },
+        { transaction }
+      );
 
     /* ===============================
-       🔥 FRONTEND → DB MAPPING
+       CREATE VERSION
     =============================== */
-    const csfRows = csfs.map(csf => ({
-      charterVersionId: version.id,
 
-      objective: csf.objective,
-      targetOutcome: csf.keyDeliverables,
-      projectedTRL: csf.trl,
-      projectedBudget: csf.budget,
-      weight: csf.weight,
-      startDate: csf.startDate,
-      endDate: csf.endDate
-    }));
+    const version =
+      await ProjectVersion.create(
+        {
+          charterId: charter.id,
+          versionNumber: 1,
+          createdBy: userId,
 
-    await CSF.bulkCreate(csfRows, { transaction });
+          projectAim,
+          mission,
+          vision,
+          problemIdentified,
+          rolesAndResponsibilities,
+
+          projectstart,
+          projectend,
+
+          risksAndAssumptions,
+
+          validationStatus: "DRAFT",
+        },
+        { transaction }
+      );
+
+    /* ===============================
+       CREATE CSF HIERARCHY
+    =============================== */
+
+    for (const csf of csfs) {
+
+      const createdCSF =
+        await CSF.create(
+          {
+            charterVersionId: version.id,
+
+            objective: csf.objective,
+
+            weight: csf.weight,
+
+            projectedTRL:
+              csf.trl,
+
+            projectedBudget:
+              csf.budget,
+
+            startDate:
+              csf.startDate,
+
+            endDate:
+              csf.endDate,
+          },
+          { transaction }
+        );
+
+      for (const kra of (csf.kras || [])) {
+
+        const createdKRA =
+          await KRA.create(
+            {
+              csfId:
+                createdCSF.id,
+
+              title:
+                kra.title,
+
+              description:
+                kra.description,
+
+              weight:
+                kra.weight,
+
+              displayOrder:
+                kra.displayOrder || 1,
+            },
+            { transaction }
+          );
+
+        for (const subKra of (kra.subKras || [])) {
+
+          await SubKRA.create(
+            {
+              kraId:
+                createdKRA.id,
+
+              title:
+                subKra.title,
+
+              description:
+                subKra.description,
+
+              weight:
+                subKra.weight,
+
+              displayOrder:
+                subKra.displayOrder || 1,
+            },
+            { transaction }
+          );
+
+        }
+
+      }
+
+    }
+
+    /* ===============================
+       SET ACTIVE VERSION
+    =============================== */
 
     await charter.update(
-      { activeVersionId: version.id },
+      {
+        activeVersionId:
+          version.id,
+      },
       { transaction }
     );
 
     await transaction.commit();
 
     return res.status(201).json({
-      message: "Project charter draft created successfully",
+      message:
+        "Project charter draft created successfully",
       charterId: charter.id,
       versionId: version.id,
     });
 
   } catch (err) {
+
     await transaction.rollback();
-    console.error("🔥 CREATE CHARTER FAILED", err);
-    return res.status(500).json({ message: "Failed to create charter" });
+
+    console.error(
+      "🔥 CREATE CHARTER FAILED",
+      err
+    );
+
+    return res.status(500).json({
+      message:
+        "Failed to create charter",
+    });
+
   }
 };
 
@@ -149,37 +263,82 @@ const getActiveCharterByProject = async (req, res) => {
     }
 
     const version = await ProjectVersion.findByPk(charter.activeVersionId, {
-      include: [{ model: CSF, as: "csfs" }],
+      include: [
+        {
+          model: CSF,
+          as: "csfs",
+          include: [
+            {
+              model: KRA,
+              as: "kras",
+              include: [
+                {
+                  model: SubKRA,
+                  as: "subKras",
+                },
+              ],
+            },
+          ],
+        },
+      ],
     });
 
     if (!version) {
       return res.status(200).json({ charter: null });
     }
 
-    // 🔥 FETCH PROJECT (for auto fields)
+    // 🔥 FETCH PROJECT
     const project = await ProjReg.findByPk(projectId);
 
     /* ===============================
-       🔥 DB → FRONTEND SAFE MAPPING
+       DB → FRONTEND MAPPING
     =============================== */
-    const mappedCSFs = (version.csfs || []).map((csf) => {
-      return {
-        id: csf.id,
-        objective: csf.objective || "",
-        keyDeliverables: csf.targetOutcome || "",
-        weight: Number(csf.weight) || 0,
-        trl: Number(csf.projectedTRL) || 1,
-        startDate: csf.startDate,
-        endDate: csf.endDate,
-        budget: Number(csf.projectedBudget) || 0,
-      };
-    });
+
+    const mappedCSFs = (version.csfs || []).map((csf) => ({
+      id: csf.id,
+
+      objective: csf.objective || "",
+
+      weight: Number(csf.weight) || 0,
+
+      trl: Number(csf.projectedTRL) || 1,
+
+      startDate: csf.startDate,
+
+      endDate: csf.endDate,
+
+      budget: Number(csf.projectedBudget) || 0,
+
+      kras: (csf.kras || []).map((kra) => ({
+        id: kra.id,
+
+        title: kra.title || "",
+
+        description: kra.description || "",
+
+        weight: Number(kra.weight) || 0,
+
+        displayOrder: kra.displayOrder,
+
+        subKras: (kra.subKras || []).map((subKra) => ({
+          id: subKra.id,
+
+          title: subKra.title || "",
+
+          description: subKra.description || "",
+
+          weight: Number(subKra.weight) || 0,
+
+          displayOrder: subKra.displayOrder,
+        })),
+      })),
+    }));
 
     return res.status(200).json({
       charter: {
         id: version.id,
 
-        // 🔥 AUTO-FETCHED (from ProjReg)
+        // Project Details
         projectName: project?.name || null,
         industry: project?.industry || null,
         typeOfProject: project?.type || null,
@@ -188,7 +347,7 @@ const getActiveCharterByProject = async (req, res) => {
         createdAt: version.createdAt,
         validationStatus: version.validationStatus,
 
-        // 🔥 UPDATED FIELDS
+        // Charter Fields
         projectAim: version.projectAim,
         mission: version.mission,
         vision: version.vision,
@@ -200,13 +359,16 @@ const getActiveCharterByProject = async (req, res) => {
 
         risksAndAssumptions: version.risksAndAssumptions,
 
-        csfs: mappedCSFs, // ✅ UI-ready
+        csfs: mappedCSFs,
       },
     });
 
   } catch (err) {
     console.error("🔥 GET ACTIVE CHARTER FAILED", err);
-    return res.status(500).json({ message: "Failed to fetch active charter" });
+
+    return res.status(500).json({
+      message: "Failed to fetch active charter",
+    });
   }
 };
 
@@ -225,7 +387,7 @@ const getCharterVersionsByProject = async (req, res) => {
       });
     }
 
-    // 🔥 fetch project (for auto fields)
+    // Fetch project details
     const project = await ProjReg.findByPk(projectId);
 
     const versions = await ProjectVersion.findAll({
@@ -236,8 +398,6 @@ const getCharterVersionsByProject = async (req, res) => {
         "versionNumber",
         "createdAt",
         "validationStatus",
-
-        // 🔥 new fields
         "projectAim",
         "mission",
         "vision",
@@ -254,30 +414,126 @@ const getCharterVersionsByProject = async (req, res) => {
           attributes: [
             "id",
             "objective",
-            "targetOutcome",
             "weight",
             "projectedTRL",
             "startDate",
             "endDate",
             "projectedBudget",
           ],
+          include: [
+            {
+              model: KRA,
+              as: "kras",
+              attributes: [
+                "id",
+                "title",
+                "description",
+                "weight",
+                "displayOrder",
+              ],
+              include: [
+                {
+                  model: SubKRA,
+                  as: "subKras",
+                  attributes: [
+                    "id",
+                    "title",
+                    "description",
+                    "weight",
+                    "displayOrder",
+                  ],
+                },
+              ],
+            },
+          ],
         },
       ],
     });
 
+    const mappedVersions = versions.map((version) => ({
+      id: version.id,
+
+      versionNumber: version.versionNumber,
+
+      createdAt: version.createdAt,
+
+      validationStatus: version.validationStatus,
+
+      projectAim: version.projectAim,
+
+      mission: version.mission,
+
+      vision: version.vision,
+
+      problemIdentified: version.problemIdentified,
+
+      rolesAndResponsibilities: version.rolesAndResponsibilities,
+
+      projectstart: version.projectstart,
+
+      projectend: version.projectend,
+
+      risksAndAssumptions: version.risksAndAssumptions,
+
+      csfs: (version.csfs || []).map((csf) => ({
+        id: csf.id,
+
+        objective: csf.objective,
+
+        weight: Number(csf.weight) || 0,
+
+        trl: Number(csf.projectedTRL) || 1,
+
+        startDate: csf.startDate,
+
+        endDate: csf.endDate,
+
+        budget: Number(csf.projectedBudget) || 0,
+
+        kras: (csf.kras || []).map((kra) => ({
+          id: kra.id,
+
+          title: kra.title,
+
+          description: kra.description,
+
+          weight: Number(kra.weight) || 0,
+
+          displayOrder: kra.displayOrder,
+
+          subKras: (kra.subKras || []).map((subKra) => ({
+            id: subKra.id,
+
+            title: subKra.title,
+
+            description: subKra.description,
+
+            weight: Number(subKra.weight) || 0,
+
+            displayOrder: subKra.displayOrder,
+          })),
+        })),
+      })),
+    }));
+
     return res.status(200).json({
       activeVersionId: charter.activeVersionId,
+
       project: {
         projectName: project?.name || null,
         industry: project?.industry || null,
         typeOfProject: project?.type || null,
       },
-      versions,
+
+      versions: mappedVersions,
     });
 
   } catch (err) {
     console.error("🔥 GET CHARTER VERSIONS FAILED", err);
-    return res.status(500).json({ message: "Failed to fetch charter versions" });
+
+    return res.status(500).json({
+      message: "Failed to fetch charter versions",
+    });
   }
 };
 
@@ -291,8 +547,6 @@ const getCharterVersionById = async (req, res) => {
         "versionNumber",
         "createdAt",
         "validationStatus",
-
-        // 🔥 new fields
         "projectAim",
         "mission",
         "vision",
@@ -306,6 +560,18 @@ const getCharterVersionById = async (req, res) => {
         {
           model: CSF,
           as: "csfs",
+          include: [
+            {
+              model: KRA,
+              as: "kras",
+              include: [
+                {
+                  model: SubKRA,
+                  as: "subKras",
+                },
+              ],
+            },
+          ],
         },
         {
           model: ProjectCharter,
@@ -316,31 +582,65 @@ const getCharterVersionById = async (req, res) => {
     });
 
     if (!version) {
-      return res.status(404).json({ message: "Charter version not found" });
+      return res.status(404).json({
+        message: "Charter version not found",
+      });
     }
 
-    // 🔥 fetch project info
-    const project = await ProjReg.findByPk(version.charter.projectId);
+    // Fetch project info
+    const project = await ProjReg.findByPk(
+      version.charter.projectId
+    );
 
     /* ===============================
-       🔥 SAFE CSF MAPPING
+       DB → FRONTEND MAPPING
     =============================== */
+
     const mappedCSFs = (version.csfs || []).map((csf) => ({
       id: csf.id,
+
       objective: csf.objective || "",
-      keyDeliverables: csf.targetOutcome || "",
+
       weight: Number(csf.weight) || 0,
+
       trl: Number(csf.projectedTRL) || 1,
+
       startDate: csf.startDate,
+
       endDate: csf.endDate,
+
       budget: Number(csf.projectedBudget) || 0,
+
+      kras: (csf.kras || []).map((kra) => ({
+        id: kra.id,
+
+        title: kra.title || "",
+
+        description: kra.description || "",
+
+        weight: Number(kra.weight) || 0,
+
+        displayOrder: kra.displayOrder,
+
+        subKras: (kra.subKras || []).map((subKra) => ({
+          id: subKra.id,
+
+          title: subKra.title || "",
+
+          description: subKra.description || "",
+
+          weight: Number(subKra.weight) || 0,
+
+          displayOrder: subKra.displayOrder,
+        })),
+      })),
     }));
 
     return res.status(200).json({
       version: {
         id: version.id,
 
-        // 🔥 project info
+        // Project Info
         projectName: project?.name || null,
         industry: project?.industry || null,
         typeOfProject: project?.type || null,
@@ -349,7 +649,7 @@ const getCharterVersionById = async (req, res) => {
         createdAt: version.createdAt,
         validationStatus: version.validationStatus,
 
-        // 🔥 charter fields
+        // Charter Fields
         projectAim: version.projectAim,
         mission: version.mission,
         vision: version.vision,
@@ -367,7 +667,10 @@ const getCharterVersionById = async (req, res) => {
 
   } catch (err) {
     console.error("🔥 GET CHARTER VERSION FAILED", err);
-    return res.status(500).json({ message: "Failed to fetch charter version" });
+
+    return res.status(500).json({
+      message: "Failed to fetch charter version",
+    });
   }
 };
 
@@ -574,19 +877,39 @@ const createNewCharterVersion = async (req, res) => {
 
   try {
     if (!req.user || !req.user.id) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
     }
 
     const userId = req.user.id;
     const { baseVersionId } = req.params;
 
     /**
-     * Fetch base version with CSFs
+     * Fetch base version with complete hierarchy
      */
     const baseVersion = await ProjectVersion.findByPk(baseVersionId, {
       include: [
-        { model: CSF, as: "csfs" },
-        { model: ProjectCharter, as: "charter" },
+        {
+          model: CSF,
+          as: "csfs",
+          include: [
+            {
+              model: KRA,
+              as: "kras",
+              include: [
+                {
+                  model: SubKRA,
+                  as: "subKras",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          model: ProjectCharter,
+          as: "charter",
+        },
       ],
     });
 
@@ -602,111 +925,223 @@ const createNewCharterVersion = async (req, res) => {
      * Fetch project
      */
     const project = await ProjReg.findByPk(charter.projectId);
+
     if (!project) {
-      return res.status(404).json({ message: "Project not found" });
-    }
-
-    /**
-     * Membership check (leader OR team member)
-     */
-    const isLeader = project.ProjectLeaderId === userId;
-
-    const isMember = await ProjectTeam.findOne({
-      where: { projectId: project.id, userId },
-    });
-
-    if (!isLeader && !isMember) {
-      return res.status(403).json({
-        message: "Only project members can create a new charter version",
+      return res.status(404).json({
+        message: "Project not found",
       });
     }
 
     /**
-     * Only allow new version from ACCEPTED version
+     * Membership check
+     */
+    const isLeader =
+      project.ProjectLeaderId === userId;
+
+    const isMember =
+      await ProjectTeam.findOne({
+        where: {
+          projectId: project.id,
+          userId,
+        },
+      });
+
+    if (!isLeader && !isMember) {
+      return res.status(403).json({
+        message:
+          "Only project members can create a new charter version",
+      });
+    }
+
+    /**
+     * Only ACCEPTED versions can be cloned
      */
     if (baseVersion.validationStatus !== "ACCEPTED") {
       return res.status(409).json({
-        message: "New version can only be created from an ACCEPTED charter",
+        message:
+          "New version can only be created from an ACCEPTED charter",
       });
     }
 
     /**
      * Determine next version number
      */
-    const latestVersion = await ProjectVersion.findOne({
-      where: { charterId: charter.id },
-      order: [["versionNumber", "DESC"]],
-    });
+    const latestVersion =
+      await ProjectVersion.findOne({
+        where: {
+          charterId: charter.id,
+        },
+        order: [["versionNumber", "DESC"]],
+      });
 
-    const nextVersionNumber = latestVersion
-      ? latestVersion.versionNumber + 1
-      : 1;
-
-    /**
-     * Create new DRAFT version
-     */
-    const newVersion = await ProjectVersion.create(
-      {
-        charterId: charter.id,
-        versionNumber: nextVersionNumber,
-        createdBy: userId,
-
-        // 🔥 CLONE ALL NEW FIELDS
-        projectAim: baseVersion.projectAim,
-        mission: baseVersion.mission,
-        vision: baseVersion.vision,
-        problemIdentified: baseVersion.problemIdentified,
-        rolesAndResponsibilities: baseVersion.rolesAndResponsibilities,
-
-        projectstart: baseVersion.projectstart,
-        projectend: baseVersion.projectend,
-
-        risksAndAssumptions: baseVersion.risksAndAssumptions,
-
-        validationStatus: "DRAFT",
-      },
-      { transaction }
-    );
+    const nextVersionNumber =
+      latestVersion
+        ? latestVersion.versionNumber + 1
+        : 1;
 
     /**
-     * Clone CSFs (UNCHANGED ✅)
+     * Create Draft Version
      */
-    const clonedCsfs = baseVersion.csfs.map(csf => ({
-      charterVersionId: newVersion.id,
-      objective: csf.objective,
-      targetOutcome: csf.targetOutcome,
-      weight: csf.weight,
-      projectedTRL: csf.projectedTRL,
-      startDate: csf.startDate,
-      endDate: csf.endDate,
-      projectedBudget: csf.projectedBudget,
-    }));
+    const newVersion =
+      await ProjectVersion.create(
+        {
+          charterId: charter.id,
 
-    await CSF.bulkCreate(clonedCsfs, { transaction });
+          versionNumber:
+            nextVersionNumber,
+
+          createdBy: userId,
+
+          projectAim:
+            baseVersion.projectAim,
+
+          mission:
+            baseVersion.mission,
+
+          vision:
+            baseVersion.vision,
+
+          problemIdentified:
+            baseVersion.problemIdentified,
+
+          rolesAndResponsibilities:
+            baseVersion.rolesAndResponsibilities,
+
+          projectstart:
+            baseVersion.projectstart,
+
+          projectend:
+            baseVersion.projectend,
+
+          risksAndAssumptions:
+            baseVersion.risksAndAssumptions,
+
+          validationStatus:
+            "DRAFT",
+        },
+        { transaction }
+      );
+
+    /**
+     * Clone Complete Hierarchy
+     */
+    for (const csf of (baseVersion.csfs || [])) {
+
+      const newCSF =
+        await CSF.create(
+          {
+            charterVersionId:
+              newVersion.id,
+
+            objective:
+              csf.objective,
+
+            weight:
+              csf.weight,
+
+            projectedTRL:
+              csf.projectedTRL,
+
+            projectedBudget:
+              csf.projectedBudget,
+
+            startDate:
+              csf.startDate,
+
+            endDate:
+              csf.endDate,
+          },
+          { transaction }
+        );
+
+      for (const kra of (csf.kras || [])) {
+
+        const newKRA =
+          await KRA.create(
+            {
+              csfId:
+                newCSF.id,
+
+              title:
+                kra.title,
+
+              description:
+                kra.description,
+
+              weight:
+                kra.weight,
+
+              displayOrder:
+                kra.displayOrder,
+            },
+            { transaction }
+          );
+
+        for (const subKra of (kra.subKras || [])) {
+
+          await SubKRA.create(
+            {
+              kraId:
+                newKRA.id,
+
+              title:
+                subKra.title,
+
+              description:
+                subKra.description,
+
+              weight:
+                subKra.weight,
+
+              displayOrder:
+                subKra.displayOrder,
+            },
+            { transaction }
+          );
+
+        }
+
+      }
+
+    }
 
     await transaction.commit();
 
     return res.status(201).json({
-      message: "New charter draft version created successfully",
-      versionId: newVersion.id,
-      versionNumber: newVersion.versionNumber,
+      message:
+        "New charter draft version created successfully",
+
+      versionId:
+        newVersion.id,
+
+      versionNumber:
+        newVersion.versionNumber,
     });
 
   } catch (err) {
+
     await transaction.rollback();
-    console.error("CREATE NEW VERSION FAILED", err);
+
+    console.error(
+      "CREATE NEW VERSION FAILED",
+      err
+    );
+
     return res.status(500).json({
-      message: "Failed to create new charter version",
+      message:
+        "Failed to create new charter version",
     });
+
   }
 };
-
 const updateCharterVersion = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
     if (!req.user || !req.user.id) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
     }
 
     const userId = req.user.id;
@@ -721,22 +1156,29 @@ const updateCharterVersion = async (req, res) => {
       projectstart,
       projectend,
       risksAndAssumptions,
-      csfs = [], // ✅ safety default
+      csfs = [],
     } = req.body;
 
     /**
-     * Fetch version with charter
+     * Fetch version
      */
     const version = await ProjectVersion.findByPk(versionId, {
-      include: [{ model: ProjectCharter, as: "charter" }],
+      include: [
+        {
+          model: ProjectCharter,
+          as: "charter",
+        },
+      ],
     });
 
     if (!version) {
-      return res.status(404).json({ message: "Version not found" });
+      return res.status(404).json({
+        message: "Version not found",
+      });
     }
 
     /**
-     * Only DRAFT versions can be edited
+     * Only draft versions are editable
      */
     if (version.validationStatus !== "DRAFT") {
       return res.status(409).json({
@@ -745,38 +1187,49 @@ const updateCharterVersion = async (req, res) => {
     }
 
     /**
-     * Get project for role check
+     * Project membership check
      */
-    const project = await ProjReg.findByPk(version.charter.projectId);
+    const project = await ProjReg.findByPk(
+      version.charter.projectId
+    );
 
-    const isLeader = project.ProjectLeaderId === userId;
-    const isMember = await ProjectTeam.findOne({
-      where: { projectId: project.id, userId },
-    });
+    const isLeader =
+      project.ProjectLeaderId === userId;
+
+    const isMember =
+      await ProjectTeam.findOne({
+        where: {
+          projectId: project.id,
+          userId,
+        },
+      });
 
     if (!isLeader && !isMember) {
       return res.status(403).json({
-        message: "Only project members can edit drafts",
+        message:
+          "Only project members can edit drafts",
       });
     }
 
     /**
-     * CSF weight validation
+     * Validate CSF weights
      */
     const totalWeight = csfs.reduce(
-      (sum, csf) => sum + Number(csf.weight || 0),
+      (sum, csf) =>
+        sum + Number(csf.weight || 0),
       0
     );
 
     if (totalWeight !== 100) {
       return res.status(400).json({
-        message: "CSF weights must sum to 100",
+        message:
+          "CSF weights must sum to 100",
         totalWeight,
       });
     }
 
     /**
-     * Update main version fields
+     * Update charter version fields
      */
     await version.update(
       {
@@ -793,39 +1246,121 @@ const updateCharterVersion = async (req, res) => {
     );
 
     /**
-     * Replace CSFs
+     * Remove existing hierarchy
+     * CASCADE deletes KRAs and SubKRAs
      */
     await CSF.destroy({
-      where: { charterVersionId: versionId },
+      where: {
+        charterVersionId: versionId,
+      },
       transaction,
     });
 
-    const csfRows = csfs.map(csf => ({
-      charterVersionId: versionId,
-      objective: csf.objective,
-      targetOutcome: csf.targetOutcome,
-      weight: csf.weight,
-      projectedTRL: csf.projectedTRL,
-      startDate: csf.startDate,
-      endDate: csf.endDate,
-      projectedBudget: csf.projectedBudget,
-    }));
+    /**
+     * Recreate hierarchy
+     */
+    for (const csf of csfs) {
 
-    await CSF.bulkCreate(csfRows, { transaction });
+      const createdCSF =
+        await CSF.create(
+          {
+            charterVersionId:
+              versionId,
+
+            objective:
+              csf.objective,
+
+            weight:
+              csf.weight,
+
+            projectedTRL:
+              csf.trl,
+
+            projectedBudget:
+              csf.budget,
+
+            startDate:
+              csf.startDate,
+
+            endDate:
+              csf.endDate,
+          },
+          { transaction }
+        );
+
+      for (const kra of (csf.kras || [])) {
+
+        const createdKRA =
+          await KRA.create(
+            {
+              csfId:
+                createdCSF.id,
+
+              title:
+                kra.title,
+
+              description:
+                kra.description,
+
+              weight:
+                kra.weight,
+
+              displayOrder:
+                kra.displayOrder || 1,
+            },
+            { transaction }
+          );
+
+        for (const subKra of (kra.subKras || [])) {
+
+          await SubKRA.create(
+            {
+              kraId:
+                createdKRA.id,
+
+              title:
+                subKra.title,
+
+              description:
+                subKra.description,
+
+              weight:
+                subKra.weight,
+
+              displayOrder:
+                subKra.displayOrder || 1,
+            },
+            { transaction }
+          );
+
+        }
+
+      }
+
+    }
 
     await transaction.commit();
 
     return res.status(200).json({
-      message: "Charter draft updated successfully",
+      message:
+        "Charter draft updated successfully",
       versionId,
     });
 
   } catch (err) {
+
     await transaction.rollback();
-    console.error("UPDATE CHARTER VERSION FAILED", err);
+
+    console.error(
+      "UPDATE CHARTER VERSION FAILED",
+      err
+    );
+
     return res.status(500).json({
-      message: "Failed to update charter version",
+      message:
+        "Failed to update charter version",
     });
+
   }
 };
 
@@ -1179,7 +1714,391 @@ const getReviewComments = async (
     });
   }
 };
+
+const getProjectTaskTargets = async (req, res) => {
+  try {
+    const { projectId } = req.params;
+
+    // Get active charter version
+    const charter = await ProjectCharter.findOne({
+      where: { projectId },
+      attributes: ["activeVersionId"],
+      raw: true,
+    });
+
+    if (!charter?.activeVersionId) {
+      return res.status(200).json({ data: [] });
+    }
+
+    // Fetch complete hierarchy
+    const csfs = await CSF.findAll({
+      where: {
+        charterVersionId: charter.activeVersionId,
+      },
+      include: [
+        {
+          model: KRA,
+          as: "kras",
+          include: [
+            {
+              model: SubKRA,
+              as: "subKras",
+            },
+          ],
+        },
+      ],
+      order: [
+        [{ model: KRA, as: "kras" }, "displayOrder", "ASC"],
+        [
+          { model: KRA, as: "kras" },
+          { model: SubKRA, as: "subKras" },
+          "displayOrder",
+          "ASC",
+        ],
+      ],
+    });
+
+    const targets = [];
+
+    for (const csf of csfs) {
+      for (const kra of csf.kras || []) {
+
+        // KRA without SubKRAs is a valid task target
+        if (!kra.subKras || kra.subKras.length === 0) {
+
+          targets.push({
+            id: kra.id,
+            type: "KRA",
+
+            title: kra.title,
+
+            parentId: null,
+
+            csfId: csf.id,
+
+            csfObjective: csf.objective,
+
+            level: 1,
+
+            hasChildren: false,
+          });
+
+        } else {
+
+          // Parent KRA (disabled in dropdown)
+          targets.push({
+            id: kra.id,
+            type: "KRA",
+
+            title: kra.title,
+
+            parentId: null,
+
+            csfId: csf.id,
+
+            csfObjective: csf.objective,
+
+            level: 1,
+
+            hasChildren: true,
+          });
+
+          // Every SubKRA becomes selectable
+          for (const sub of kra.subKras) {
+
+            targets.push({
+              id: sub.id,
+              type: "SUB_KRA",
+
+              title: sub.title,
+
+              parentId: kra.id,
+
+              parentTitle: kra.title,
+
+              csfId: csf.id,
+
+              csfObjective: csf.objective,
+
+              level: 2,
+
+              hasChildren: false,
+            });
+
+          }
+
+        }
+
+      }
+    }
+
+    return res.status(200).json({
+      data: targets,
+    });
+
+  } catch (err) {
+
+    console.error("❌ GET PROJECT TASK TARGETS FAILED:", err);
+
+    return res.status(500).json({
+      message: "Failed to fetch task targets",
+    });
+
+  }
+};
+
+
+const validateTaskTarget = async (req, res) => {
+  try {
+    const { projectId, targetId, targetType } = req.body;
+
+    if (!projectId || !targetId || !targetType) {
+      return res.status(400).json({
+        valid: false,
+        message: "projectId, targetId and targetType are required",
+      });
+    }
+
+    /**
+     * Get active charter
+     */
+    const charter = await ProjectCharter.findOne({
+      where: { projectId },
+      attributes: ["activeVersionId"],
+      raw: true,
+    });
+
+    if (!charter?.activeVersionId) {
+      return res.status(404).json({
+        valid: false,
+        message: "No active charter found",
+      });
+    }
+
+    /**
+     * Validate KRA
+     */
+    if (targetType === "KRA") {
+
+      const kra = await KRA.findOne({
+        where: {
+          id: targetId,
+        },
+        include: [
+          {
+            model: CSF,
+            as: "csf",
+            where: {
+              charterVersionId: charter.activeVersionId,
+            },
+            attributes: [],
+          },
+          {
+            model: SubKRA,
+            as: "subKras",
+            attributes: ["id"],
+          },
+        ],
+      });
+
+      if (!kra) {
+        return res.status(404).json({
+          valid: false,
+          message: "KRA not found",
+        });
+      }
+
+      if (kra.subKras.length > 0) {
+        return res.status(400).json({
+          valid: false,
+          message:
+            "Tasks cannot be assigned to a KRA that contains Sub KRAs.",
+        });
+      }
+
+      return res.status(200).json({
+        valid: true,
+      });
+    }
+
+    /**
+     * Validate SubKRA
+     */
+    if (targetType === "SUB_KRA") {
+
+      const subKra = await SubKRA.findOne({
+        where: {
+          id: targetId,
+        },
+        include: [
+          {
+            model: KRA,
+            as: "kra",
+            include: [
+              {
+                model: CSF,
+                as: "csf",
+                where: {
+                  charterVersionId:
+                    charter.activeVersionId,
+                },
+                attributes: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      if (!subKra) {
+        return res.status(404).json({
+          valid: false,
+          message: "Sub KRA not found",
+        });
+      }
+
+      return res.status(200).json({
+        valid: true,
+      });
+    }
+
+    return res.status(400).json({
+      valid: false,
+      message: "Invalid target type",
+    });
+
+  } catch (err) {
+
+    console.error("VALIDATE TASK TARGET FAILED", err);
+
+    return res.status(500).json({
+      valid: false,
+      message: "Validation failed",
+    });
+
+  }
+};
+
+const getTaskTargetDetails = async (req, res) => {
+  try {
+
+    const { targetType, targetId } = req.params;
+
+    /**
+     * KRA
+     */
+    if (targetType === "KRA") {
+
+      const kra = await KRA.findByPk(targetId, {
+        include: [
+          {
+            model: CSF,
+            as: "csf",
+            attributes: [
+              "id",
+              "objective",
+            ],
+          },
+        ],
+      });
+
+      if (!kra) {
+        return res.status(404).json({
+          message: "KRA not found",
+        });
+      }
+
+      return res.status(200).json({
+        id: kra.id,
+
+        type: "KRA",
+
+        title: kra.title,
+
+        description: kra.description,
+
+        weight: kra.weight,
+
+        csf: {
+          id: kra.csf.id,
+          objective: kra.csf.objective,
+        },
+      });
+
+    }
+
+    /**
+     * SUB KRA
+     */
+    if (targetType === "SUB_KRA") {
+
+      const subKra = await SubKRA.findByPk(targetId, {
+        include: [
+          {
+            model: KRA,
+            as: "kra",
+            include: [
+              {
+                model: CSF,
+                as: "csf",
+                attributes: [
+                  "id",
+                  "objective",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      if (!subKra) {
+        return res.status(404).json({
+          message: "Sub KRA not found",
+        });
+      }
+
+      return res.status(200).json({
+
+        id: subKra.id,
+
+        type: "SUB_KRA",
+
+        title: subKra.title,
+
+        description: subKra.description,
+
+        weight: subKra.weight,
+
+        parent: {
+          id: subKra.kra.id,
+          title: subKra.kra.title,
+        },
+
+        csf: {
+          id: subKra.kra.csf.id,
+          objective: subKra.kra.csf.objective,
+        },
+
+      });
+
+    }
+
+    return res.status(400).json({
+      message: "Invalid target type",
+    });
+
+  } catch (err) {
+
+    console.error(err);
+
+    return res.status(500).json({
+      message: "Failed to fetch task target",
+    });
+
+  }
+};
 module.exports = { createCharter, getActiveCharterByProject,
    getCharterVersionsByProject, getCharterVersionById,
     acceptCharterVersion, createNewCharterVersion,
-     updateCharterVersion, getProjectCSFs, getProjectRoles, submitCharterForReview, reviewCharter, getCharterReviews, addReviewComment, getReviewComments };
+     updateCharterVersion, getProjectCSFs, getProjectRoles, 
+     submitCharterForReview, reviewCharter, getCharterReviews,
+      addReviewComment, getReviewComments, getProjectTaskTargets, validateTaskTarget, getTaskTargetDetails };

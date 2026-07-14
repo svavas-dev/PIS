@@ -1,0 +1,74 @@
+{
+  "requiredRootFields": [
+    "code",
+    "name",
+    "category",
+    "version",
+    "description",
+    "sections"
+  ],
+
+  "allowedCategories": [
+    "THEME_IDENTIFICATION",
+    "MARKET_RESEARCH",
+    "PROBLEM_EXPLORATION",
+    "IDEATION",
+    "VALIDATION"
+  ],
+
+  "allowedFieldTypes": [
+    "TEXT",
+    "TEXTAREA",
+    "NUMBER",
+    "DATE",
+    "BOOLEAN",
+    "ENUM",
+    "MULTI_SELECT",
+    "URL",
+    "FILE"
+  ],
+
+  "allowedFindingTypes": [
+    "CAPABILITY",
+    "CAPABILITY_GAP",
+    "MARKET_OPPORTUNITY",
+    "MARKET_THREAT",
+    "USER_NEED",
+    "USER_PAIN_POINT",
+    "ROOT_CAUSE",
+    "TREND",
+    "RISK",
+    "ASSUMPTION",
+    "RESEARCH_GAP",
+    "COMPETITIVE_GAP",
+    "INSIGHT"
+  ],
+
+  "frameworkStructure": {
+    "code": "STRING",
+    "name": "STRING",
+    "category": "ENUM",
+    "version": "STRING",
+    "description": "STRING",
+    "sections": "ARRAY"
+  },
+
+  "sectionStructure": {
+    "code": "STRING",
+    "name": "STRING",
+    "description": "STRING",
+    "multiple": "BOOLEAN",
+    "findingType": "ENUM",
+    "fields": "ARRAY"
+  },
+
+  "fieldStructure": {
+    "code": "STRING",
+    "label": "STRING",
+    "type": "ENUM",
+    "required": "BOOLEAN",
+    "placeholder": "STRING",
+    "helpText": "STRING",
+    "options": "ARRAY"
+  }
+}

@@ -240,48 +240,119 @@ const getProjectRequests = async (req, res) => {
   }
 };
 
-
 const respondToProjectRequest = async (req, res) => {
   try {
-    const { requestId, action, role, category } = req.body;
+    console.log("\n================ RESPOND TO PROJECT REQUEST ================");
+
+    console.log("👤 User:", req.user?.id);
+    console.log("📦 Body:", req.body);
+
+    const { requestId, action, role } = req.body;
     const userId = req.user.id;
 
     if (!["ACCEPTED", "REJECTED"].includes(action)) {
-      return res.status(400).json({ message: "Invalid action" });
+      return res.status(400).json({
+        message: "Invalid action",
+      });
     }
 
     const request = await project_requests.findOne({
-      where: { id: requestId, receiverId: userId },
+      where: {
+        id: requestId,
+        receiverId: userId,
+      },
     });
 
+    console.log(
+      "📨 Request:",
+      request ? request.toJSON() : null
+    );
+
     if (!request) {
-      return res.status(404).json({ message: "Request not found" });
+      return res.status(404).json({
+        message: "Request not found",
+      });
     }
 
     if (request.status !== "PENDING") {
-      return res.status(400).json({ message: "Already processed" });
+      return res.status(400).json({
+        message: "Already processed",
+      });
     }
 
     /* =====================================================
-       ACCEPT LOGIC
+       ACCEPT
     ===================================================== */
 
     if (action === "ACCEPTED") {
 
-      // 🔥 Enforce role assignment
-      if (!role || !category) {
-        return res.status(400).json({
-          message: "Role and category are required to accept request",
+      const project = await ProjReg.findByPk(request.projectId);
+
+      if (!project) {
+        return res.status(404).json({
+          message: "Project not found",
         });
       }
 
-      // 🔥 Decide which user to add
+      const roleRequired = [
+        "PoC",
+        "Prototype",
+        "Pilot",
+        "Deployment",
+      ].includes(project.projectPhase);
+
+      let finalRole = null;
+      let finalCategory = "TEAM";
+
+      /* ==========================================
+         JOIN REQUEST
+      ========================================== */
+
+      if (request.type === "JOIN") {
+
+        if (roleRequired && !role) {
+          return res.status(400).json({
+            message:
+              "A functional role is required once the project reaches the PoC phase.",
+          });
+        }
+
+        finalRole = role || null;
+
+        if (finalRole) {
+
+          const mentorshipRoles = [
+            "Industry Mentor",
+            "Functional Mentor",
+          ];
+
+          finalCategory = mentorshipRoles.includes(finalRole)
+            ? "MENTORSHIP_AND_ADVISORY"
+            : "TEAM";
+        }
+
+      }
+
+      /* ==========================================
+         INVITE
+      ========================================== */
+
+      else if (request.type === "INVITE") {
+
+        finalRole = request.role;
+        finalCategory = request.category || "TEAM";
+
+      }
+
       const userToAdd =
         request.type === "JOIN"
           ? request.senderId
           : request.receiverId;
 
-      // 🔥 Prevent duplicate members
+      console.log("👤 User To Add:", userToAdd);
+      console.log("🏷 Final Role:", finalRole);
+      console.log("🏷 Final Category:", finalCategory);
+
       const existingMember = await ProjectTeam.findOne({
         where: {
           projectId: request.projectId,
@@ -295,73 +366,52 @@ const respondToProjectRequest = async (req, res) => {
         });
       }
 
-      // 🔥 OPTIONAL: simple role capacity check (no separate table)
-      const MAX_PER_ROLE = 3; // you can change or remove
+      const projectRole =
+        finalCategory === "MENTORSHIP_AND_ADVISORY"
+          ? "MEMBER"
+          : "MEMBER";
 
-      const existingCount = await ProjectTeam.count({
-        where: {
-          projectId: request.projectId,
-          role: role,
-        },
+      const created = await ProjectTeam.create({
+
+        projectId: request.projectId,
+
+        userId: userToAdd,
+
+        projectRole,
+
+        role: finalRole,
+
+        category: finalCategory,
+
       });
 
-      if (existingCount >= MAX_PER_ROLE) {
-        return res.status(400).json({
-          message: "Role capacity reached",
-        });
-      }
-
-      // 🔥 Add to team
-    const mentorshipRoles = [
-  "Industry Mentor",
-  "Functional Mentor",
-];
-
-const finalProjectRole = mentorshipRoles.includes(role)
-  ? "MENTOR"
-  : "MEMBER";
-
-/* =====================================================
-   AUTO CATEGORY MAPPING
-===================================================== */
-
-const finalCategory = mentorshipRoles.includes(role)
-  ? "MENTORSHIP_AND_ADVISORY"
-  : "TEAM";
-
-/* =====================================================
-   ADD MEMBER
-===================================================== */
-
-await ProjectTeam.create({
-  projectId: request.projectId,
-  userId: userToAdd,
-
-  // 🔥 authority
-  projectRole: finalProjectRole,
-
-  // 🔥 functional role
-  role,
-
-  // 🔥 grouping
-  category: finalCategory,
-});
-
-
-      console.log("✅ User added with role:", role);
+      console.log(
+        "✅ Team Member Created:",
+        created.toJSON()
+      );
     }
 
-    // 🔥 Update request status
     request.status = action;
+
     await request.save();
+
+    console.log("✅ Request Updated");
+
+    console.log("=====================================================\n");
 
     return res.status(200).json({
       message: `${request.type} request ${action.toLowerCase()} successfully`,
     });
 
   } catch (error) {
-    console.error("Respond request error:", error);
-    return res.status(500).json({ message: "Internal server error" });
+
+    console.error("\n❌ RESPOND PROJECT REQUEST ERROR");
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 };
 
@@ -425,116 +475,148 @@ const getReceivedInvites = async (req, res) => {
 const respondToInvite = async (req, res) => {
   try {
 
+    console.log("\n================ RESPOND TO INVITE ================");
+
     if (!req.user) {
+      console.log("❌ Unauthorized request");
       return res.status(401).json({
         message: "Unauthorized",
       });
     }
+
+    console.log("✅ User:", req.user.id);
+    console.log("📦 Request Body:", req.body);
 
     const {
       inviteId,
       action,
     } = req.body;
 
-    if (
-      !["ACCEPTED", "REJECTED"]
-        .includes(action)
-    ) {
+    /* ==============================
+       VALIDATION
+    ============================== */
+
+    if (!["ACCEPTED", "REJECTED"].includes(action)) {
+
+      console.log("❌ Invalid action:", action);
+
       return res.status(400).json({
         message: "Invalid action",
       });
     }
 
-    const invite =
-      await project_requests.findOne({
-        where: {
-          id: inviteId,
-          receiverId: req.user.id,
-          type: "INVITE",
-          status: "PENDING",
-        },
-      });
+    /* ==============================
+       FETCH INVITE
+    ============================== */
+
+    const invite = await project_requests.findOne({
+      where: {
+        id: inviteId,
+        receiverId: req.user.id,
+        type: "INVITE",
+        status: "PENDING",
+      },
+    });
+
+    console.log("📨 Invite Found:", invite ? invite.toJSON() : null);
 
     if (!invite) {
+
+      console.log("❌ Invite not found");
+
       return res.status(404).json({
         message: "Invite not found",
       });
     }
 
-    // ==============================
-    // ACCEPT
-    // ==============================
+    /* ==============================
+       ACCEPT
+    ============================== */
 
     if (action === "ACCEPTED") {
 
-      const existingMember =
-        await ProjectTeam.findOne({
-          where: {
-            projectId:
-              invite.projectId,
+      console.log("✅ Processing ACCEPT request...");
 
-            userId:
-              req.user.id,
-          },
-        });
+      const existingMember = await ProjectTeam.findOne({
+        where: {
+          projectId: invite.projectId,
+          userId: req.user.id,
+        },
+      });
+
+      console.log(
+        "👤 Existing Member:",
+        existingMember ? existingMember.toJSON() : null
+      );
 
       if (existingMember) {
 
+        console.log("❌ User already part of project");
+
         return res.status(400).json({
-          message:
-            "Already part of project",
+          message: "Already part of project",
         });
       }
 
-      const mentorshipRoles = [
-        "Industry Mentor",
-        "Functional Mentor",
-      ];
+      console.log("➕ Creating ProjectTeam entry...");
 
-      const finalProjectRole =
-        mentorshipRoles.includes(
-          invite.role
-        )
-          ? "MENTOR"
-          : "MEMBER";
+      const createdMember = await ProjectTeam.create({
+        projectId: invite.projectId,
 
-      await ProjectTeam.create({
-        projectId:
-          invite.projectId,
+        userId: req.user.id,
 
-        userId:
-          req.user.id,
+        // Permission role
+        projectRole: "MEMBER",
 
-        projectRole:
-          finalProjectRole,
+        // Nullable until charter defines responsibilities
+        role: invite.role || null,
 
-        role:
-          invite.role,
+        category: invite.category,
 
-        category:
-          invite.category,
       });
+
+      console.log(
+        "✅ ProjectTeam Created:",
+        createdMember.toJSON()
+      );
     }
+
+    /* ==============================
+       UPDATE INVITE STATUS
+    ============================== */
+
+    console.log("🔄 Updating invite status to:", action);
 
     invite.status = action;
 
     await invite.save();
 
+    console.log("✅ Invite updated successfully");
+
+    console.log("===================================================\n");
+
     return res.status(200).json({
-      message:
-        `Invite ${action.toLowerCase()} successfully`,
+      message: `Invite ${action.toLowerCase()} successfully`,
     });
 
   } catch (error) {
 
-    console.error(
-      "Respond invite error:",
-      error
-    );
+    console.error("\n❌ RESPOND INVITE ERROR");
+
+    console.error("Message:", error.message);
+
+    console.error("Name:", error.name);
+
+    if (error.parent) {
+      console.error("SQL Message:", error.parent.sqlMessage);
+      console.error("SQL Code:", error.parent.code);
+    }
+
+    console.error(error);
 
     return res.status(500).json({
-      message:
-        "Internal server error",
+      message: "Internal server error",
+      error: error.message,
     });
   }
 };

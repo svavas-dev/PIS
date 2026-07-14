@@ -3,6 +3,8 @@ const ProjectTeam = require("./project_team");
 const ProjectCharter = require("./project_charter");
 const ProjectVersion = require("./project_versions");
 const CSF = require("./csfs");
+const KRA = require("./kra");
+const SubKRA = require("./subkra");
 const document = require("./documents");
 const Department = require("./departments");
 const DepartmentMember = require("./departmentmember");
@@ -68,6 +70,37 @@ CSF.belongsTo(ProjectVersion, {
   as: "version",
 });
 
+/* =====================================================
+   CSF ↔ KRAs
+===================================================== */
+
+CSF.hasMany(KRA, {
+  foreignKey: "csfId",
+  as: "kras",
+  onDelete: "CASCADE",
+  hooks: true,
+});
+
+KRA.belongsTo(CSF, {
+  foreignKey: "csfId",
+  as: "csf",
+});
+
+/* =====================================================
+   KRA ↔ SUB KRAs
+===================================================== */
+
+KRA.hasMany(SubKRA, {
+  foreignKey: "kraId",
+  as: "subKras",
+  onDelete: "CASCADE",
+  hooks: true,
+});
+
+SubKRA.belongsTo(KRA, {
+  foreignKey: "kraId",
+  as: "kra",
+});
 /* =====================================================
    FK ORDER FIX
 ===================================================== */
@@ -159,6 +192,8 @@ module.exports = {
   ProjectCharter,
   ProjectVersion,
   CSF,
+  KRA,
+  SubKRA,
   document,
   Department,
   DepartmentMember,

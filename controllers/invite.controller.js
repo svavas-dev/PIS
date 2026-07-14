@@ -65,31 +65,59 @@ const sendInvite = async (req, res) => {
        VALIDATION
     ================================ */
 
-    if (!projectId || !role) {
-      return res.status(400).json({
-        message: "projectId and role are required",
-      });
-    }
+/* ===============================
+   VALIDATION
+================================ */
 
-    if (!username && !email) {
-      return res.status(400).json({
-        message: "Either username or email is required",
-      });
-    }
+if (!projectId) {
+  return res.status(400).json({
+    message: "projectId is required",
+  });
+}
 
+if (!username && !email) {
+  return res.status(400).json({
+    message: "Either username or email is required",
+  });
+}
+
+/* ===============================
+   PHASE-AWARE ROLE VALIDATION
+================================ */
+
+const roleRequiredPhases = [
+  "PoC",
+  "Prototype",
+  "Pilot",
+  "Deployment",
+];
+
+const roleRequired = roleRequiredPhases.includes(
+  project.projectPhase
+);
+
+if (roleRequired && !role) {
+  return res.status(400).json({
+    message:
+      "A functional role is required once the project reaches the PoC phase.",
+  });
+}
     /* =====================================================
        AUTO CATEGORY MAPPING
     ===================================================== */
 
-    const mentorshipRoles = [
-      "Industry Mentor",
-      "Functional Mentor",
-    ];
+const mentorshipRoles = [
+  "Industry Mentor",
+  "Functional Mentor",
+];
 
-    const finalCategory = mentorshipRoles.includes(role)
-      ? "MENTORSHIP_AND_ADVISORY"
-      : "TEAM";
+let finalCategory = "TEAM";
 
+if (role) {
+  finalCategory = mentorshipRoles.includes(role)
+    ? "MENTORSHIP_AND_ADVISORY"
+    : "TEAM";
+}
     /* =====================================================
        INTERNAL INVITE
     ===================================================== */
@@ -149,7 +177,7 @@ const sendInvite = async (req, res) => {
 
         type: "INVITE",
 
-        role,
+       role: role || null,
 
         category: finalCategory,
 
@@ -199,7 +227,7 @@ const sendInvite = async (req, res) => {
 
         type: "INVITE",
 
-        role,
+        role: role || null,
 
         category: finalCategory,
 
@@ -251,9 +279,15 @@ const link =
               <strong>${projectName}</strong>.
             </p>
 
-            <p>
-              <strong>Assigned Role:</strong> ${role}
-            </p>
+          ${
+  role
+    ? `
+      <p>
+        <strong>Assigned Role:</strong> ${role}
+      </p>
+    `
+    : ""
+}
 
             ${
               message

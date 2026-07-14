@@ -28,7 +28,7 @@ const ProjectTeam = sequelize.define("project_team", {
   // 🔹 Functional role (dynamic)
   role: {
     type: DataTypes.STRING,
-    allowNull: false,
+    allowNull: true,
     // examples:
     // "Frontend Developer"
     // "AI Engineer"

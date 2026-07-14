@@ -6,11 +6,12 @@
     "host": "127.0.0.1",
     "dialect": "mysql"
   },
-  "test": {
+  "production": {
     "username": "root",
-    "password": null,
-    "database": "database_test",
-    "host": "127.0.0.1",
+    "password": "hqyCNcLResARfXsLWTIGqYEJcXyhltDu",
+    "database": "railway",
+    "host": "centerbeam.proxy.rlwy.net",
+      "port": 49982,
     "dialect": "mysql"
   }
 }

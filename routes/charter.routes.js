@@ -3,7 +3,23 @@ const router = express.Router();
 
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const { createCharter, getActiveCharterByProject, getCharterVersionsByProject, getCharterVersionById, acceptCharterVersion, createNewCharterVersion, updateCharterVersion, getProjectCSFs, getProjectRoles, submitCharterForReview, reviewCharter, getCharterReviews, getReviewComments, addReviewComment }  = require("../controllers/charter.controller");
+const {
+  createCharter,
+  getActiveCharterByProject,
+  getCharterVersionsByProject,
+  getCharterVersionById,
+  acceptCharterVersion,
+  createNewCharterVersion,
+  updateCharterVersion,
+  getProjectTaskTargets,
+  validateTaskTarget,
+  getProjectRoles,
+  submitCharterForReview,
+  reviewCharter,
+  getCharterReviews,
+  getReviewComments,
+  addReviewComment,
+} = require("../controllers/charter.controller");
 
 // Create project charter
 router.post(
@@ -55,9 +71,14 @@ router.put(
 );
 
 router.get(
-  "/project/:projectId/csfs",
+  "/project/:projectId/task-targets",
   auth,
-  getProjectCSFs
+  getProjectTaskTargets
+);
+router.post(
+  "/task-target/validate",
+  auth,
+  validateTaskTarget
 );
 
 router.post(

@@ -138,4 +138,4 @@ const getProjectTeamMembers = async (req, res) => {
   }
 };
 
-module.exports = { getProjectTeamMembers };
+module.exports = { getProjectTeamMembers }
