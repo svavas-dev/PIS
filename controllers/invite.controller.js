@@ -24,7 +24,15 @@ const sendInvite = async (req, res) => {
       email,
       role,
       message,
+
+      // Chatroom options
+      addToChat,
+      channelIds,
     } = req.body;
+
+    /* =====================================================
+       AUTHENTICATION
+    ===================================================== */
 
     if (!req.user) {
       return res.status(401).json({
@@ -33,6 +41,22 @@ const sendInvite = async (req, res) => {
     }
 
     const senderId = req.user.id;
+
+    /* =====================================================
+       BASIC VALIDATION
+    ===================================================== */
+
+    if (!projectId) {
+      return res.status(400).json({
+        message: "projectId is required",
+      });
+    }
+
+    if (!username && !email) {
+      return res.status(400).json({
+        message: "Either username or email is required",
+      });
+    }
 
     /* =====================================================
        FETCH PROJECT
@@ -61,136 +85,258 @@ const sendInvite = async (req, res) => {
       req.user.fullName ||
       "A project leader";
 
-    /* ===============================
-       VALIDATION
-    ================================ */
+    /* =====================================================
+       PHASE-AWARE ROLE VALIDATION
+    ===================================================== */
 
-/* ===============================
-   VALIDATION
-================================ */
+    const roleRequiredPhases = [
+      "PoC",
+      "Prototype",
+      "Pilot",
+      "Deployment",
+    ];
 
-if (!projectId) {
-  return res.status(400).json({
-    message: "projectId is required",
-  });
-}
+    const roleRequired =
+      roleRequiredPhases.includes(
+        project.projectPhase
+      );
 
-if (!username && !email) {
-  return res.status(400).json({
-    message: "Either username or email is required",
-  });
-}
+    if (roleRequired && !role) {
+      return res.status(400).json({
+        message:
+          "A functional role is required once the project reaches the PoC phase.",
+      });
+    }
 
-/* ===============================
-   PHASE-AWARE ROLE VALIDATION
-================================ */
-
-const roleRequiredPhases = [
-  "PoC",
-  "Prototype",
-  "Pilot",
-  "Deployment",
-];
-
-const roleRequired = roleRequiredPhases.includes(
-  project.projectPhase
-);
-
-if (roleRequired && !role) {
-  return res.status(400).json({
-    message:
-      "A functional role is required once the project reaches the PoC phase.",
-  });
-}
     /* =====================================================
        AUTO CATEGORY MAPPING
     ===================================================== */
 
-const mentorshipRoles = [
-  "Industry Mentor",
-  "Functional Mentor",
-];
+    const mentorshipRoles = [
+      "Industry Mentor",
+      "Functional Mentor",
+    ];
 
-let finalCategory = "TEAM";
+    let finalCategory = "TEAM";
 
-if (role) {
-  finalCategory = mentorshipRoles.includes(role)
-    ? "MENTORSHIP_AND_ADVISORY"
-    : "TEAM";
-}
+    if (role) {
+      finalCategory =
+        mentorshipRoles.includes(role)
+          ? "MENTORSHIP_AND_ADVISORY"
+          : "TEAM";
+    }
+
     /* =====================================================
-       INTERNAL INVITE
+       CHAT CONFIGURATION VALIDATION
     ===================================================== */
 
+    if (
+      addToChat === true &&
+      !project.chat_workspace_id
+    ) {
+      console.warn(
+        `⚠️ Project ${projectId} has no Chatroom workspace`
+      );
+
+      /*
+       * We don't fail the project invitation.
+       * The PIS invitation can still be sent.
+       */
+    }
+
+    const normalizedChannelIds =
+      Array.isArray(channelIds)
+        ? channelIds
+        : [];
+
+    /* =====================================================
+       INTERNAL INVITE
+       ===================================================== */
+
     if (username) {
+
+      /* ===================================================
+         FIND USER THROUGH IAM
+      =================================================== */
 
       const iamResponse = await axios.get(
         `${process.env.IAM_BASE_URL}/api/teamsprofile/users/search`,
         {
-          params: { username },
+          params: {
+            username,
+          },
 
           headers: {
-            Authorization: req.headers.authorization,
+            Authorization:
+              req.headers.authorization,
           },
         }
       );
 
-      const users = iamResponse.data.users || [];
+      const users =
+        iamResponse.data.users || [];
 
-      if (!Array.isArray(users) || users.length === 0) {
+      if (
+        !Array.isArray(users) ||
+        users.length === 0
+      ) {
         return res.status(404).json({
           message: "User not found",
         });
       }
 
       const matchedUser =
-        users.find((u) => u.username === username) || users[0];
+        users.find(
+          (u) =>
+            u.username === username
+        ) || users[0];
 
-      const receiverId = matchedUser.id;
+      const receiverId =
+        matchedUser.id;
+
+      /* ===================================================
+         SELF INVITATION CHECK
+      =================================================== */
 
       if (receiverId === senderId) {
         return res.status(400).json({
-          message: "You cannot invite yourself",
+          message:
+            "You cannot invite yourself",
         });
       }
 
-      /* 🔥 PREVENT DUPLICATES */
+      /* ===================================================
+         PREVENT DUPLICATE INVITES
+      =================================================== */
 
-      const existing = await project_requests.findOne({
-        where: {
-          projectId,
-          receiverId,
-          status: "PENDING",
-        },
-      });
+      const existing =
+        await project_requests.findOne({
+          where: {
+            projectId,
+            receiverId,
+            status: "PENDING",
+          },
+        });
 
       if (existing) {
         return res.status(400).json({
-          message: "User already has a pending invite",
+          message:
+            "User already has a pending invite",
         });
       }
 
-      const request = await project_requests.create({
-        projectId,
-        senderId,
-        receiverId,
+      /* ===================================================
+         CREATE PIS INVITATION
+      =================================================== */
 
-        type: "INVITE",
+      const request =
+        await project_requests.create({
+          projectId,
+          senderId,
+          receiverId,
 
-       role: role || null,
+          type: "INVITE",
 
-        category: finalCategory,
+          role: role || null,
 
-        isExternal: false,
+          category: finalCategory,
 
-        message,
+          isExternal: false,
 
-        status: "PENDING",
-      });
+          message,
+
+          status: "PENDING",
+        });
+
+      /* ===================================================
+         CHATROOM INVITATION
+      =================================================== */
+
+      let chatInviteSuccessful = false;
+
+      if (
+        addToChat === true &&
+        project.chat_workspace_id
+      ) {
+        try {
+
+          const chatroomBaseUrl =
+            process.env.CHATROOM_BASE_URL ||
+            "http://localhost:5001";
+
+          const chatUrl =
+            `${chatroomBaseUrl}/api/workspaces/` +
+            `${project.chat_workspace_id}` +
+            `/members/bulk-invite`;
+
+          await axios.post(
+            chatUrl,
+            {
+              userId: receiverId,
+
+              channelIds:
+                normalizedChannelIds,
+
+              /*
+               * Chatroom role is independent
+               * of PIS functional role.
+               */
+              role: "member",
+            },
+            {
+              headers: {
+                Authorization:
+                  req.headers.authorization,
+              },
+            }
+          );
+
+          chatInviteSuccessful = true;
+
+          console.log(
+            `💬 [PIS CHAT INVITE] User ${receiverId} added to workspace ${project.chat_workspace_id}`
+          );
+
+        } catch (chatError) {
+
+          /*
+           * IMPORTANT:
+           * PIS invitation should NOT fail because
+           * Chatroom invitation failed.
+           */
+
+          console.warn(
+            "⚠️ [PIS CHAT BULK INVITE WARNING]:",
+            chatError.response?.data ||
+              chatError.message
+          );
+        }
+      }
+
+      /* ===================================================
+         RESPONSE
+      =================================================== */
 
       return res.status(201).json({
-        message: "Invitation sent successfully",
+        message:
+          "Invitation sent successfully",
+
         request,
+
+        chat: {
+          requested:
+            addToChat === true,
+
+          successful:
+            chatInviteSuccessful,
+
+          workspaceId:
+            project.chat_workspace_id ||
+            null,
+
+          channelIds:
+            normalizedChannelIds,
+        },
       });
     }
 
@@ -200,67 +346,90 @@ if (role) {
 
     if (email) {
 
-      const existing = await project_requests.findOne({
-        where: {
-          projectId,
-          email,
-          status: "PENDING",
-        },
-      });
+      /* ===================================================
+         PREVENT DUPLICATE EMAIL INVITES
+      =================================================== */
+
+      const existing =
+        await project_requests.findOne({
+          where: {
+            projectId,
+            email,
+            status: "PENDING",
+          },
+        });
 
       if (existing) {
         return res.status(400).json({
-          message: "Invite already sent to this email",
+          message:
+            "Invite already sent to this email",
         });
       }
 
-      /* 🔥 GENERATE TOKEN */
+      /* ===================================================
+         GENERATE MAGIC TOKEN
+      =================================================== */
 
-      const token = crypto
-        .randomBytes(32)
-        .toString("hex");
+      const token =
+        crypto
+          .randomBytes(32)
+          .toString("hex");
 
-      const request = await project_requests.create({
-        projectId,
-        senderId,
-        email,
+      /* ===================================================
+         CREATE REQUEST
+      =================================================== */
 
-        type: "INVITE",
+      const request =
+        await project_requests.create({
+          projectId,
+          senderId,
+          email,
 
-        role: role || null,
+          type: "INVITE",
 
-        category: finalCategory,
+          role: role || null,
 
-        isExternal: true,
+          category: finalCategory,
 
-        magicToken: token,
+          isExternal: true,
 
-        expiresAt: new Date(
-          Date.now() + 1000 * 60 * 60 * 24
-        ),
+          magicToken: token,
 
-        message,
+          expiresAt:
+            new Date(
+              Date.now() +
+                1000 * 60 * 60 * 24
+            ),
 
-        status: "PENDING",
-      });
+          message,
 
-      /* 🔥 FRONTEND ACCEPT URL */
+          status: "PENDING",
+        });
 
-const link =
-  `${process.env.FRONTEND_URL}/accept-invite/${token}`;
+      /* ===================================================
+         FRONTEND ACCEPT URL
+      =================================================== */
 
-      console.log("📩 Magic Link:", link);
+      const link =
+        `${process.env.FRONTEND_URL}` +
+        `/accept-invite/${token}`;
 
-      /* =====================================================
+      console.log(
+        "📩 Magic Link:",
+        link
+      );
+
+      /* ===================================================
          SEND EMAIL
-      ===================================================== */
+      =================================================== */
 
       await transporter.sendMail({
         from: process.env.EMAIL,
 
         to: email,
 
-        subject: `Invitation to join ${projectName}`,
+        subject:
+          `Invitation to join ${projectName}`,
 
         html: `
           <div style="
@@ -279,15 +448,16 @@ const link =
               <strong>${projectName}</strong>.
             </p>
 
-          ${
-  role
-    ? `
-      <p>
-        <strong>Assigned Role:</strong> ${role}
-      </p>
-    `
-    : ""
-}
+            ${
+              role
+                ? `
+                  <p>
+                    <strong>Assigned Role:</strong>
+                    ${role}
+                  </p>
+                `
+                : ""
+            }
 
             ${
               message
@@ -333,9 +503,28 @@ const link =
         `,
       });
 
+      /* ===================================================
+         EXTERNAL INVITE RESPONSE
+      =================================================== */
+
       return res.status(201).json({
-        message: "External invitation sent successfully",
+        message:
+          "External invitation sent successfully",
+
         request,
+
+        /*
+         * Chat invitation is intentionally not attempted
+         * here because an external email invite does not
+         * yet have an IAM user ID.
+         */
+        chat: {
+          requested: false,
+          successful: false,
+          workspaceId:
+            project.chat_workspace_id ||
+            null,
+        },
       });
     }
 
@@ -343,11 +532,13 @@ const link =
 
     console.error(
       "Send invite error:",
-      error.response?.data || error.message
+      error.response?.data ||
+        error.message
     );
 
     return res.status(500).json({
-      message: "Internal server error",
+      message:
+        "Internal server error",
     });
   }
 };

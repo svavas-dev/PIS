@@ -20,6 +20,14 @@ const ProjReg = sequelize.define('ProjReg', {
         allowNull: false,
     },
 
+    // Add chat_workspace_id column definition to Project model:
+chat_workspace_id: {
+  type: DataTypes.STRING(36),
+  allowNull: true,
+  defaultValue: null
+},
+
+
     projectTitle: {
         type: DataTypes.STRING,
         allowNull: false,

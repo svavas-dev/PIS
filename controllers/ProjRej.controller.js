@@ -3,16 +3,14 @@ const createProjectRegistration = async (req, res) => {
   const transaction = await ProjReg.sequelize.transaction();
 
   try {
-    console.log("📥 RAW BODY:", req.body);
-    console.log("👤 AUTH USER:", req.user);
-
     /* ===============================
        AUTH CHECK
     ================================ */
+
     if (!req.user || !req.user.id) {
       return res.status(401).json({
         step: "AUTH_CHECK",
-        message: "Unauthorized"
+        message: "Unauthorized",
       });
     }
 
@@ -21,16 +19,18 @@ const createProjectRegistration = async (req, res) => {
     /* ===============================
        REQUEST PAYLOAD
     ================================ */
+
     const {
       Teamname,
       projectTitle,
       projectCategory,
-      projectPhase
+      projectPhase,
     } = req.body;
 
     /* ===============================
        REQUIRED FIELD VALIDATION
     ================================ */
+
     if (
       !Teamname ||
       !projectTitle ||
@@ -39,88 +39,193 @@ const createProjectRegistration = async (req, res) => {
     ) {
       return res.status(400).json({
         step: "PAYLOAD_VALIDATION",
-        message: "Missing required fields"
+        message: "Missing required fields",
       });
     }
 
     /* ===============================
        NIC VALIDATION
     ================================ */
+
     const nic = await NicCode.findOne({
-      where: { code: projectCategory }
+      where: {
+        code: projectCategory,
+      },
     });
 
     if (!nic) {
       return res.status(400).json({
         step: "NIC_VALIDATION",
-        message: "Invalid NIC code selected"
+        message: "Invalid NIC code selected",
       });
     }
 
     /* ===============================
        PROJECT CREATION
     ================================ */
+
     const newProject = await ProjReg.create(
       {
         ProjectLeaderId: userId,
         Teamname,
         projectTitle,
         nicCode: projectCategory,
-        projectPhase
+        projectPhase,
+
+        // Chatroom workspace will be created
+        // after the project transaction commits.
+        chat_workspace_id: null,
       },
-      { transaction }
+      {
+        transaction,
+      }
     );
 
     /* ===============================
        TEAM ENTRY (LEADER + OWNER)
     ================================ */
+
     await ProjectTeam.create(
       {
         projectId: newProject.id,
         userId,
         projectRole: "LEADER",
         role: "Owner",
-        category: "TEAM"
+        category: "TEAM",
       },
-      { transaction }
+      {
+        transaction,
+      }
     );
 
     /* ===============================
-       COMMIT
+       COMMIT PIS TRANSACTION
     ================================ */
+
     await transaction.commit();
+
+    /* =====================================================
+       CHATROOM WORKSPACE CREATION
+       ===================================================== */
+
+    let chatWorkspaceId = null;
+
+    try {
+      const chatroomBaseUrl =
+        process.env.CHATROOM_BASE_URL ||
+        "http://localhost:5001";
+
+      const chatroomUrl =
+        `${chatroomBaseUrl}/api/workspaces`;
+
+      const chatResponse = await axios.post(
+        chatroomUrl,
+        {
+          name: `${newProject.projectTitle} Workspace`,
+          description: `Chat workspace for project ${newProject.projectTitle}`,
+        },
+        {
+          headers: {
+            Authorization: req.headers.authorization,
+          },
+        }
+      );
+
+      /*
+       * Expected Chatroom response:
+       *
+       * {
+       *   data: {
+       *     workspace: {
+       *       id: "..."
+       *     }
+       *   }
+       * }
+       */
+
+      chatWorkspaceId =
+        chatResponse.data?.data?.workspace?.id ||
+        chatResponse.data?.workspace?.id ||
+        null;
+
+      if (chatWorkspaceId) {
+        await newProject.update({
+          chat_workspace_id: chatWorkspaceId,
+        });
+
+        console.log(
+          `💬 [PIS CHAT CREATED] Workspace ${chatWorkspaceId} linked to project ${newProject.id}`
+        );
+      } else {
+        console.warn(
+          "⚠️ [PIS CHAT CREATION WARNING]: Workspace created but ID was not returned"
+        );
+      }
+    } catch (chatError) {
+      /*
+       * IMPORTANT:
+       * Chatroom failure should NOT fail project creation.
+       *
+       * The PIS project already exists successfully.
+       */
+
+      console.warn(
+        "⚠️ [PIS CHAT CREATION WARNING]:",
+        chatError.response?.data ||
+          chatError.message
+      );
+    }
+
+    /* ===============================
+       RESPONSE
+    ================================ */
 
     return res.status(201).json({
       message: "Project registered successfully",
+
       data: {
         projectId: newProject.id,
         projectRole: "LEADER",
         role: "Owner",
-        projectPhase: newProject.projectPhase
-      }
+        projectPhase: newProject.projectPhase,
+        chatWorkspaceId,
+      },
     });
 
   } catch (err) {
-    await transaction.rollback();
 
-    console.error("❌ CREATE PROJECT FAILED:", err);
+    /* ===============================
+       ROLLBACK
+    ================================ */
+
+    if (!transaction.finished) {
+      await transaction.rollback();
+    }
+
+    console.error(
+      "CREATE PROJECT FAILED:",
+      err
+    );
 
     /* ===============================
        ENUM / MODEL VALIDATION
     ================================ */
+
     if (
       err.name === "SequelizeValidationError" ||
       err.name === "SequelizeDatabaseError"
     ) {
       return res.status(400).json({
         step: "MODEL_VALIDATION",
-        message: err.errors?.[0]?.message || err.message
+        message:
+          err.errors?.[0]?.message ||
+          err.message,
       });
     }
 
     return res.status(500).json({
       step: "SERVER_ERROR",
-      message: err.message
+      message: err.message,
     });
   }
 };
@@ -131,7 +236,7 @@ const getNicCodes = async (req, res) => {
   try {
     const { section, division } = req.query;
 
-    console.log("📥 NIC FETCH QUERY:", { section, division });
+  
 
     const whereClause = {};
 
@@ -156,16 +261,14 @@ const getNicCodes = async (req, res) => {
       order: [["code", "ASC"]],
     });
 
-    console.log(`✅ NIC FETCH SUCCESS: ${nicCodes.length} rows`);
-
     return res.status(200).json({
       count: nicCodes.length,
       data: nicCodes,
     });
 
   } catch (err) {
-    console.error("❌ NIC FETCH ERROR");
-    console.error("➡️ Error:", err.message);
+    console.error("NIC FETCH ERROR");
+    console.error("Error:", err.message);
 
     return res.status(500).json({
       message: "Failed to fetch NIC codes",
